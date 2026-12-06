@@ -18,35 +18,47 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-
       - name: Unzip Source Code
         run: |
           mkdir -p ./source
           find . -maxdepth 2 -name "*.zip" -exec unzip -o {} -d ./source \;
+          echo "=== Listahan ng mga files sa ./source ==="
+          ls -la ./source
 
       - name: Build APK (Gradle)
         env:
-          # Dito natin tinataasan ang memory allocation para kay Gradle
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
         run: |
+          # Hanapin ang gradlew file
           GRADLEW_FILE=$(find ./source -name "gradlew" -type f | head -n 1)
           
           if [ -z "$GRADLEW_FILE" ]; then
-            echo "❌ Error: Hindi mahanap ang 'gradlew'."
+            echo "❌ Error: Hindi mahanap ang 'gradlew' file."
             exit 1
           fi
           
           PROJECT_DIR=$(dirname "$GRADLEW_FILE")
+          echo "✅ Nakita ang gradlew sa: $PROJECT_DIR"
           cd "$PROJECT_DIR"
+          
+          # Gawing executable ang gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug
+          
+          # I-run ang build at i-save ang log
+          ./gradlew assembleDebug --stacktrace
+          
+          echo "=== Tapos na ang build command ==="
+
+      - name: Print Build Output
+        if: always()  # Patakbuhin ito kahit mag-fail ang build para makita natin ang error
+        run: |
+          echo "=== Naghahanap ng APK files... ==="
+          find ./source -name "*.apk" -type f
+          echo "=== Nilalaman ng build output directory (kung meron) ==="
+          ls -R ./source/app/build/outputs/apk/ 2>/dev/null || echo "Walang output directory na nakita."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Built-APK
-          path: "./source/**/build/outputs/apk/debug/*.apk"
+          path: ./source/**/build/outputs/apk/debug/*.apk
