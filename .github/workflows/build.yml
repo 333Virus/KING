@@ -1,8 +1,8 @@
-name: Extract APK from ZIP
+name: Build APK from ZIP Source Code
 
 on:
   push:
-  workflow_dispatch: # This lets you run it manually by clicking a button
+  workflow_dispatch: # Pwedeng i-run manually
 
 jobs:
   build:
@@ -12,18 +12,39 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Show files (for debugging)
-        run: ls -la
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Find and Extract any ZIP file
+      - name: Unzip Source Code
         run: |
-          mkdir -p ./extracted
-          # This command automatically finds any .zip file and extracts it
-          find . -maxdepth 2 -name "*.zip" -exec unzip -o {} -d ./extracted \;
+          mkdir -p ./source
+          # Hinahanap at binubuksan ang kahit anong .zip file
+          find . -maxdepth 2 -name "*.zip" -exec unzip -o {} -d ./source \;
+
+      - name: Build APK (Gradle)
+        run: |
+          # Hinahanap kung saan banda nakalagay ang 'gradlew' file
+          GRADLEW_FILE=$(find ./source -name "gradlew" -type f | head -n 1)
+          
+          if [ -z "$GRADLEW_FILE" ]; then
+            echo "❌ Error: Hindi mahanap ang 'gradlew'. Siguraduhin na Android source code ang laman ng ZIP."
+            exit 1
+          fi
+          
+          # Pumunta sa tamang folder at i-build
+          PROJECT_DIR=$(dirname "$GRADLEW_FILE")
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          
+          echo "✅ Tapos na ang pag-build!"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Extracted-APK
-          # Looks inside the extracted folder for the .apk file
-          path: ./extracted/**/*.apk
+          name: Built-APK
+          # Kinukuha ang APK mula sa build output
+          path: "./source/**/build/outputs/apk/debug/*.apk"
