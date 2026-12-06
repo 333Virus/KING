@@ -1,4 +1,4 @@
-name: Build APK from ZIP Source Code
+name: Build APK from ZIP
 
 on:
   push:
@@ -18,47 +18,30 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Unzip Source Code
+      - name: Unzip and Find Project
         run: |
           mkdir -p ./source
           find . -maxdepth 2 -name "*.zip" -exec unzip -o {} -d ./source \;
-          echo "=== Listahan ng mga files sa ./source ==="
-          ls -la ./source
+          echo "=== LISTAHAN NG MGA FILES SA LOOB NG ZIP ==="
+          ls -R ./source
 
-      - name: Build APK (Gradle)
+      - name: Build APK
         env:
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m"
         run: |
-          # Hanapin ang gradlew file
-          GRADLEW_FILE=$(find ./source -name "gradlew" -type f | head -n 1)
-          
-          if [ -z "$GRADLEW_FILE" ]; then
-            echo "❌ Error: Hindi mahanap ang 'gradlew' file."
+          GRADLEW=$(find ./source -name "gradlew" -type f | head -n 1)
+          if [ -z "$GRADLEW" ]; then
+            echo "❌ MALI: Walang gradlew! Hindi Android source code ang ZIP mo."
             exit 1
           fi
           
-          PROJECT_DIR=$(dirname "$GRADLEW_FILE")
-          echo "✅ Nakita ang gradlew sa: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
-          
-          # Gawing executable ang gradlew
+          cd $(dirname "$GRADLEW")
           chmod +x gradlew
-          
-          # I-run ang build at i-save ang log
-          ./gradlew assembleDebug --stacktrace
-          
-          echo "=== Tapos na ang build command ==="
-
-      - name: Print Build Output
-        if: always()  # Patakbuhin ito kahit mag-fail ang build para makita natin ang error
-        run: |
-          echo "=== Naghahanap ng APK files... ==="
-          find ./source -name "*.apk" -type f
-          echo "=== Nilalaman ng build output directory (kung meron) ==="
-          ls -R ./source/app/build/outputs/apk/ 2>/dev/null || echo "Walang output directory na nakita."
+          ./gradlew assembleDebug
 
       - name: Upload APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Built-APK
-          path: ./source/**/build/outputs/apk/debug/*.apk
+          name: Final-APK
+          path: "./source/**/build/outputs/apk/debug/*.apk"
