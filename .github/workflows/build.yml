@@ -2,7 +2,7 @@ name: Build APK from ZIP Source Code
 
 on:
   push:
-  workflow_dispatch: # Pwedeng i-run manually
+  workflow_dispatch:
 
 jobs:
   build:
@@ -18,33 +18,35 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
       - name: Unzip Source Code
         run: |
           mkdir -p ./source
-          # Hinahanap at binubuksan ang kahit anong .zip file
           find . -maxdepth 2 -name "*.zip" -exec unzip -o {} -d ./source \;
 
       - name: Build APK (Gradle)
+        env:
+          # Dito natin tinataasan ang memory allocation para kay Gradle
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m"
         run: |
-          # Hinahanap kung saan banda nakalagay ang 'gradlew' file
           GRADLEW_FILE=$(find ./source -name "gradlew" -type f | head -n 1)
           
           if [ -z "$GRADLEW_FILE" ]; then
-            echo "❌ Error: Hindi mahanap ang 'gradlew'. Siguraduhin na Android source code ang laman ng ZIP."
+            echo "❌ Error: Hindi mahanap ang 'gradlew'."
             exit 1
           fi
           
-          # Pumunta sa tamang folder at i-build
           PROJECT_DIR=$(dirname "$GRADLEW_FILE")
           cd "$PROJECT_DIR"
           chmod +x gradlew
           ./gradlew assembleDebug
-          
-          echo "✅ Tapos na ang pag-build!"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Built-APK
-          # Kinukuha ang APK mula sa build output
           path: "./source/**/build/outputs/apk/debug/*.apk"
