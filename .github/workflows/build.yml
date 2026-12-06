@@ -1,19 +1,29 @@
 name: Extract APK from ZIP
-on: [push]
+
+on:
+  push:
+  workflow_dispatch: # This lets you run it manually by clicking a button
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-      
-      - name: Unzip APK
+
+      - name: Show files (for debugging)
+        run: ls -la
+
+      - name: Find and Extract any ZIP file
         run: |
           mkdir -p ./extracted
-          unzip your-app.zip -d ./extracted
-      
-      - name: Find and Upload APK
+          # This command automatically finds any .zip file and extracts it
+          find . -maxdepth 2 -name "*.zip" -exec unzip -o {} -d ./extracted \;
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: app-apk
+          name: Extracted-APK
+          # Looks inside the extracted folder for the .apk file
           path: ./extracted/**/*.apk
