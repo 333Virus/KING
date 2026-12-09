@@ -1,4 +1,4 @@
-name: Convert ZIP to EXE
+name: Auto Installer EXE
 
 on:
   push:
@@ -6,56 +6,64 @@ on:
   workflow_dispatch:
 
 jobs:
-  convert:
+  build-installer:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract ZIP and Convert to EXE
+      - name: Download 7zSD.sfx (Installer Module)
         shell: pwsh
         run: |
-          # 1. Hanapin ang ZIP file sa repo
+          $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
+          Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
+
+      - name: Build Installer
+        shell: pwsh
+        run: |
+          # 1. Hanapin ang ZIP
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+          if ($null -eq $zipFile) { Write-Error "Walang ZIP file!"; exit 1 }
           
-          if ($null -eq $zipFile) {
-              Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file."
+          $baseName = $zipFile.BaseName
+          
+          # 2. I-extract pansamantala para hanapin ang .exe
+          Expand-Archive -Path $zipFile.FullName -DestinationPath "temp_zip" -Force
+          
+          # 3. Hanapin ang unang .exe sa loob (para maging auto-run)
+          $exeFile = Get-ChildItem -Path "temp_zip" -Filter "*.exe" -Recurse | Select-Object -First 1
+          if ($null -eq $exeFile) {
+              Write-Error "Walang .exe na nakita sa loob ng ZIP mo! Siguraduhing may app na nakalagay."
               exit 1
           }
           
-          Write-Host "Nakita ang ZIP: $($zipFile.Name)"
-          $baseName = $zipFile.BaseName
-          $sevenZipArchive = "$baseName.7z"
-          $exeName = "$baseName.exe"
+          # Kunin ang path relative sa loob ng zip (hal. "app.exe" o "folder/app.exe")
+          $exePath = $exeFile.FullName.Replace((Resolve-Path "temp_zip").Path + "\", "")
+          Write-Host "App na bubuksan: $exePath"
 
-          # 2. I-extract muna ang ZIP para malinis ang loob
-          Write-Host "Ini-extract ang ZIP..."
-          New-Item -ItemType Directory -Path "temp_extract" -Force | Out-Null
-          Expand-Archive -Path $zipFile.FullName -DestinationPath "temp_extract" -Force
+          # 4. Gawing .7z ang laman
+          7z a -t7z "payload.7z" ".\temp_zip\*" | Out-Null
 
-          # 3. I-compress ang laman papuntang .7z format
-          Write-Host "Ginagawang 7z archive..."
-          Push-Location "temp_extract"
-          & 7z a -t7z "..\$sevenZipArchive" "*" | Out-Null
-          Pop-Location
+          # 5. Gumawa ng config para auto-run at silent extraction (GUIMode="2")
+          @"
+          ;!@Install@!UTF-8!
+          Title="$baseName Setup"
+          GUIMode="2"
+          RunProgram="$exePath"
+          ;!@InstallEnd@!
+          "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-          # 4. Kunin ang STANDARD 7z.sfx (Extract-only GUI)
-          # Ito ay naka-install na sa GitHub Windows runner, walang auto-run, walang error.
-          Write-Host "Kinukuha ang standard 7z.sfx..."
-          Copy-Item "C:\Program Files\7-Zip\7z.sfx" "7z.sfx" -Force
-
-          # 5. Pagsamahin ang 7z.sfx at ang 7z archive para gawing EXE
-          Write-Host "Binubuo ang final EXE..."
-          $stub = [System.IO.File]::ReadAllBytes("7z.sfx")
-          $payload = [System.IO.File]::ReadAllBytes($sevenZipArchive)
-
-          $final = $stub + $payload
-          [System.IO.File]::WriteAllBytes($exeName, $final)
+          # 6. Pagsamahin lahat para maging final EXE
+          $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
+          $config = [System.IO.File]::ReadAllBytes("config.txt")
+          $payload = [System.IO.File]::ReadAllBytes("payload.7z")
           
-          Write-Host "Matagumpay na nagawa ang $exeName!"
+          $final = $stub + $config + $payload
+          [System.IO.File]::WriteAllBytes("$baseName-Setup.exe", $final)
+          Write-Host "Tapos na!"
 
-      - name: Upload generated EXE
+      - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Converted-EXE
-          path: "*.exe"
+          name: Final-Installer
+          path: "*-Setup.exe"
