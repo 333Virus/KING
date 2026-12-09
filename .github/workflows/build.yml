@@ -61,11 +61,14 @@ jobs:
 
           [Run]
           ; 1. ALISIN ANG BLOCK NG WINDOWS (Unblock-File)
-          Filename: "powershell.exe"; Parameters: "-WindowStyle Hidden -Command `"Get-ChildItem -Path '{app}' -Recurse | Unblock-File`""; Flags: runhidden waituntilterminated
+          Filename: "powershell.exe"; Parameters: "-WindowStyle Hidden -ExecutionPolicy Bypass -Command ""Get-ChildItem -Path '{app}' -Recurse | Unblock-File"""; Flags: runhidden waituntilterminated
           
           ; 2. SUBUKANG BUKSAN GAMIT ANG EXPLORER (shellexec) PARA LUMAGPAS SA RESTRICTION
           Filename: "$runTarget"; Description: "Launch $baseName"; Flags: shellexec nowait postinstall skipifsilent
           "@
+          
+          # Tiyakin na ang closing "@ ay walang space sa unahan (nasa pinakasimula ng line)
+          $issContent = $issContent -replace '(?m)^\s+"@$', '"@'
           
           $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
 
