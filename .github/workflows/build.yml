@@ -44,28 +44,27 @@ jobs:
           [Setup]
           AppName=$baseName
           AppVersion=1.0
-          DefaultDirName={autopf}\$baseName
+          ; PALITAN ANG INSTALL LOCATION SA LOCALAPPDATA PARA IWAS ACCESS DENIED
+          DefaultDirName={localappdata}\$baseName
           DefaultGroupName=$baseName
+          ; HUWAG NANG HUMINGI NG ADMIN RIGHTS (PrivilegesRequired=lowest)
+          PrivilegesRequired=lowest
           Compression=lzma2
           SolidCompression=yes
           OutputDir=Output
           OutputBaseFilename=${baseName}_Installer
           DisableProgramGroupPage=yes
 
-          [Dirs]
-          ; BIBIGYAN NG FULL ACCESS ANG FOLDER PARA MAKAPAG-EXECUTE
-          Name: "{app}"; Permissions: everyone-full
-
           [Files]
           Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          Name: "{autoprograms}\$baseName"; Filename: "$iconPath"
-          Name: "{autodesktop}\$baseName"; Filename: "$iconPath"
+          ; Gagamit tayo ng {userdesktop} at {userprograms} dahil hindi na admin mode
+          Name: "{userprograms}\$baseName"; Filename: "$iconPath"
+          Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
 
           [Run]
-          ; RUNASCURRENTUSER: PIPILITIN NA NORMAL USER ANG MAG-RUN, HINDI ADMIN
-          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent runascurrentuser
+          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent
           "@
           
           $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
