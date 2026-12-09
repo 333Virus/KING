@@ -50,19 +50,18 @@ jobs:
           DisableProgramGroupPage=yes
 
           [Dirs]
-          ; SIGURADUHIN NA MAY FULL ACCESS ANG USER
           Name: "{app}"; Permissions: users-full
 
           [Files]
-          ; DONTCHECK: PARA HINDI MA-LOCK NG ANTIVIRUS SA ORAS NG INSTALL
-          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs dontcheck
+          ; ITO ANG TAMANG FLAGS. TINANGGAL NA NATIN ANG DONTCHECK.
+          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
           Name: "{userprograms}\$baseName"; Filename: "$iconPath"
           Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
 
           [Run]
-          ; RUNASORIGINALUSER: PIPILITIN NA NORMAL USER ANG MAG-RUN
+          ; ITO ANG MAGPAPATULO SA LAUNCHER NA MAG-RUN NANG WALANG ACCESS DENIED.
           Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent runasoriginaluser
           "@
           
