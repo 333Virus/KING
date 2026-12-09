@@ -1,4 +1,4 @@
-name: Auto Convert ZIP to EXE
+name: Auto Convert ZIP to EXE (Fixed)
 
 on:
   push:
@@ -25,8 +25,7 @@ jobs:
       - name: Create config.txt
         shell: pwsh
         run: |
-          # Kung may specific na exe sa loob ng zip mo na gusto mong auto-run pagka-extract,
-          # i-uncomment at palitan ang RunProgram (e.g., RunProgram="setup.exe")
+          # Kung may specific na exe na gusto mong auto-run, i-uncomment at palitan
           @"
           ;!@Install@!UTF-8!
           Title="Self-Extracting Archive"
@@ -34,34 +33,43 @@ jobs:
           ;!@InstallEnd@!
           "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-      - name: Auto-Convert ZIP to EXE
+      - name: Convert ZIP to 7z and Create EXE
         shell: pwsh
         run: |
-          # Hahanapin lahat ng .zip files sa root ng repo mo
-          $zips = Get-ChildItem -Filter "*.zip"
+          # 1. Hanapin ang unang ZIP file sa repo
+          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
           
-          if ($zips.Count -eq 0) {
+          if ($null -eq $zipFile) {
               Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file sa repo mo."
               exit 1
           }
+          
+          Write-Host "Nakita ang ZIP: $($zipFile.Name)"
+          $baseName = $zipFile.BaseName
+          $sevenZipArchive = "$baseName.7z"
+          $exeName = "$baseName.exe"
 
-          # Basahin ang Stub at Config sa memory
+          # 2. I-convert ang ZIP papuntang 7z gamit ang 7-Zip
+          Write-Host "Ginagawang 7z ang ZIP..."
+          & 7z a -t7z $sevenZipArchive $zipFile.FullName
+
+          if (!(Test-Path $sevenZipArchive)) {
+              Write-Error "Bigo ang pag-convert sa 7z."
+              exit 1
+          }
+
+          # 3. Basahin ang Stub, Config, at 7z archive
           $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
           $config = [System.IO.File]::ReadAllBytes("config.txt")
+          $payload = [System.IO.File]::ReadAllBytes($sevenZipArchive)
 
-          # I-loop ang bawat zip at gawing EXE
-          foreach ($zip in $zips) {
-              $exeName = "$($zip.BaseName).exe"
-              Write-Host "Ginagawang EXE: $($zip.Name) -> $exeName"
-              
-              $payload = [System.IO.File]::ReadAllBytes($zip.FullName)
-              $final = $stub + $config + $payload
-              
-              [System.IO.File]::WriteAllBytes($exeName, $final)
-          }
-          Write-Host "Tapos na! Successful ang conversion."
+          # 4. Pagsamahin lahat para gawing EXE
+          $final = $stub + $config + $payload
+          [System.IO.File]::WriteAllBytes($exeName, $final)
+          
+          Write-Host "Matagumpay na nagawa ang $exeName!"
 
-      - name: Upload generated EXEs
+      - name: Upload generated EXE
         uses: actions/upload-artifact@v4
         with:
           name: Converted-EXE
