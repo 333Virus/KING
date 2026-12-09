@@ -1,40 +1,42 @@
-name: Build RYZN Launcher Windows
+name: Build Windows EXE
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: 20 # Palitan kung ibang version ng Node ang kailangan ng app mo
 
       - name: Install dependencies
+        # KUNG NASA SUB-FOLDER ANG PACKAGE.JSON MO, I-UNCOMMENT AT PALITAN ITO:
+        # working-directory: ./pangalan-ng-folder
         run: npm install
 
       - name: Build
+        # working-directory: ./pangalan-ng-folder
         run: npm run build
 
       - name: Package real Windows EXE
-        run: npx electron-builder --win nsis --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # working-directory: ./pangalan-ng-folder
+        # Palitan ang 'make' base sa nasa package.json mo (e.g., electron-builder, pkg, etc.)
+        run: npm run make 
 
-      - name: Upload EXE
+      - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RYZN-Launcher-Windows-EXE
-          path: release/**/*.exe
-          if-no-files-found: error
+          name: Windows-EXE
+          # Hahanapin nito lahat ng .exe sa loob ng 'out' o 'dist' folder
+          path: |
+            out/**/*.exe
+            dist/**/*.exe
