@@ -1,79 +1,84 @@
-name: Build Windows Installer
+# ==========================================
+# AUTOMATIC ZIP TO EXE BUILDER (LOCAL VERSION)
+# ==========================================
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+Write-Host "Starting Build Process..." -ForegroundColor Cyan
 
-jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+# 1. Hanapin ang ZIP file sa kasalukuyang folder
+$zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+if ($null -eq $zipFile) {
+    Write-Host "ERROR: Walang ZIP file na nahanap sa folder na ito!" -ForegroundColor Red
+    Write-Host "Ilagay mo yung ZIP file sa parehong folder kung saan mo pinapatakbo itong script."
+    Pause
+    exit
+}
 
-      - name: Install Inno Setup
-        run: choco install innosetup -y
+$baseName = $zipFile.BaseName
+$exeName = "$baseName-Setup.exe"
+Write-Host "Nakita ang ZIP: $($zipFile.Name)" -ForegroundColor Green
 
-      - name: Prepare Files and Create Setup Script
-        shell: pwsh
-        run: |
-          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-          if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
-          $baseName = $zipFile.BaseName
-          
-          New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
-          Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
-          
-          $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
-          
-          if ($null -ne $exe) {
-              $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
-              $iconPath = "{app}\$exeRelative"
-              $runTarget = "{app}\$exeRelative"
-          } else {
-              $iconPath = "{app}"
-              $runTarget = "{app}"
-          }
+# 2. I-extract ang ZIP sa temp folder
+Write-Host "Ini-extract ang ZIP..." -ForegroundColor Yellow
+$tempFolder = "temp_extract"
+if (Test-Path $tempFolder) { Remove-Item -Path $tempFolder -Recurse -Force }
+New-Item -ItemType Directory -Path $tempFolder | Out-Null
+Expand-Archive -Path $zipFile.FullName -DestinationPath $tempFolder -Force
 
-          $issContent = @"
-          [Setup]
-          AppName=$baseName
-          AppVersion=1.0
-          DefaultDirName={localappdata}\$baseName
-          DefaultGroupName=$baseName
-          PrivilegesRequired=lowest
-          Compression=lzma2
-          SolidCompression=yes
-          OutputDir=Output
-          OutputBaseFilename=${baseName}_Installer
-          DisableProgramGroupPage=yes
+# 3. ALISIN ANG WINDOWS BLOCK (Para iwas Access Denied)
+Write-Host "Inaalis ang Windows security blocks sa mga files..." -ForegroundColor Yellow
+Get-ChildItem -Path $tempFolder -Recurse | Unblock-File
 
-          [Dirs]
-          Name: "{app}"; Permissions: users-full
+# 4. Hanapin ang .exe
+$exeFile = Get-ChildItem -Path $tempFolder -Filter "*.exe" -Recurse | Select-Object -First 1
+if ($null -eq $exeFile) {
+    Write-Host "WARNING: Walang .exe na nahanap sa ZIP. Extract-only mode." -ForegroundColor Yellow
+    $runProgramLine = ""
+} else {
+    $exeRelativePath = $exeFile.FullName.Replace((Resolve-Path $tempFolder).Path + "\", "")
+    Write-Host "Nakita ang App: $exeRelativePath" -ForegroundColor Green
+    $runProgramLine = "RunProgram=`"$exeRelativePath`""
+}
 
-          [Files]
-          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+# 5. Gumawa ng config.txt para sa 7-Zip
+@"
+;!@Install@!UTF-8!
+Title="$baseName Installer"
+GUIMode="2"
+$runProgramLine
+;!@InstallEnd@!
+"@ | Out-File -FilePath "config.txt" -Encoding ascii
 
-          [Icons]
-          Name: "{userprograms}\$baseName"; Filename: "$iconPath"
-          Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
+# 6. I-compress pabalik sa 7z (kailangan naka-install ang 7-Zip sa PC mo)
+Write-Host "Ginagawang 7z archive..." -ForegroundColor Yellow
+$sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
+if (!(Test-Path $sevenZipPath)) {
+    $sevenZipPath = "7z" # Fallback kung nasa PATH
+}
 
-          [Run]
-          ; 1. ALISIN ANG BLOCK NG WINDOWS (Unblock-File)
-          Filename: "powershell.exe"; Parameters: "-WindowStyle Hidden -Command `"Get-ChildItem -Path '{app}' -Recurse | Unblock-File`""; Flags: runhidden waituntilterminated
-          
-          ; 2. SUBUKANG BUKSAN GAMIT ANG EXPLORER (shellexec) PARA LUMAGPAS SA RESTRICTION
-          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: shellexec nowait postinstall skipifsilent
-          "@
-          
-          $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
+Push-Location $tempFolder
+& $sevenZipPath a -t7z "..\payload.7z" "*" | Out-Null
+Pop-Location
 
-      - name: Compile Installer
-        run: iscc setup_script.iss
+# 7. I-download ang 7zSD.sfx (Installer module)
+Write-Host "Kinukuha ang SFX module..." -ForegroundColor Yellow
+if (!(Test-Path "7zSD.sfx")) {
+    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx" -OutFile "7zSD.sfx"
+}
 
-      - name: Upload Installer EXE
-        uses: actions/upload-artifact@v4
-        with:
-          name: Windows-Installer
-          path: Output/*.exe
+# 8. Pagsamahin lahat para gawing EXE
+Write-Host "Binubuo ang final EXE..." -ForegroundColor Cyan
+$stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
+$config = [System.IO.File]::ReadAllBytes("config.txt")
+$payload = [System.IO.File]::ReadAllBytes("payload.7z")
+
+$final = $stub + $config + $payload
+[System.IO.File]::WriteAllBytes($exeName, $final)
+
+# 9. Linisin ang mga temp files
+Remove-Item -Path $tempFolder -Recurse -Force
+Remove-Item -Path "payload.7z" -Force
+Remove-Item -Path "config.txt" -Force
+
+Write-Host "SUCCESS! Nagawa na ang installer: $exeName" -ForegroundColor Green
+Write-Host "Pwede mo nang i-double click yung EXE na yun para i-test." -ForegroundColor Green
+Pause
