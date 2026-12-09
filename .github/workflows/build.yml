@@ -18,16 +18,13 @@ jobs:
       - name: Prepare Files and Create Setup Script
         shell: pwsh
         run: |
-          # 1. Hanapin ang ZIP
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
           if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
           $baseName = $zipFile.BaseName
           
-          # 2. I-extract ang ZIP
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
           
-          # 3. Hanapin ang .exe
           $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
           
           if ($null -ne $exe) {
@@ -39,15 +36,12 @@ jobs:
               $runTarget = "{app}"
           }
 
-          # 4. Gumawa ng Inno Setup Script (.iss)
           $issContent = @"
           [Setup]
           AppName=$baseName
           AppVersion=1.0
-          ; PALITAN ANG INSTALL LOCATION SA LOCALAPPDATA PARA IWAS ACCESS DENIED
           DefaultDirName={localappdata}\$baseName
           DefaultGroupName=$baseName
-          ; HUWAG NANG HUMINGI NG ADMIN RIGHTS (PrivilegesRequired=lowest)
           PrivilegesRequired=lowest
           Compression=lzma2
           SolidCompression=yes
@@ -55,16 +49,21 @@ jobs:
           OutputBaseFilename=${baseName}_Installer
           DisableProgramGroupPage=yes
 
+          [Dirs]
+          ; SIGURADUHIN NA MAY FULL ACCESS ANG USER
+          Name: "{app}"; Permissions: users-full
+
           [Files]
-          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          ; DONTCHECK: PARA HINDI MA-LOCK NG ANTIVIRUS SA ORAS NG INSTALL
+          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs dontcheck
 
           [Icons]
-          ; Gagamit tayo ng {userdesktop} at {userprograms} dahil hindi na admin mode
           Name: "{userprograms}\$baseName"; Filename: "$iconPath"
           Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
 
           [Run]
-          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent
+          ; RUNASORIGINALUSER: PIPILITIN NA NORMAL USER ANG MAG-RUN
+          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent runasoriginaluser
           "@
           
           $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
