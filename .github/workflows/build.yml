@@ -1,67 +1,40 @@
-name: Auto Convert ZIP to EXE
+name: Build RYZN Launcher Windows
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  auto-convert:
+  build-windows:
     runs-on: windows-latest
+
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download 7zSD.sfx stub
-        shell: pwsh
-        run: |
-          $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
-          Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
-          if ((Get-Item "7zSD.sfx").Length -lt 10000) {
-              Write-Error "Masyadong maliit ang file, malamang 404 error page ito."
-              exit 1
-          }
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-      - name: Create base config.txt
-        shell: pwsh
-        run: |
-          # Generic config lang ito. Pagka-extract, lalabas yung files.
-          @"
-          ;!@Install@!UTF-8!
-          Title="Self-Extracting Archive"
-          ;!@InstallEnd@!
-          "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
+      - name: Install dependencies
+        run: npm install
 
-      - name: Auto-Convert all ZIPs to EXEs
-        shell: pwsh
-        run: |
-          # 1. Hanapin lahat ng .zip files sa repo
-          $zips = Get-ChildItem -Filter "*.zip"
-          
-          if ($zips.Count -eq 0) {
-              Write-Host "Walang ZIP file na nahanap sa repo. I-upload mo muna bago mag-build."
-              exit 0
-          }
+      - name: Build
+        run: npm run build
 
-          # Basahin ang Stub at Config sa memory
-          $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
-          $config = [System.IO.File]::ReadAllBytes("config.txt")
+      - name: Package real Windows EXE
+        run: npx electron-builder --win nsis --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-          # 2. I-loop ang bawat zip at gawing EXE
-          foreach ($zip in $zips) {
-              $exeName = "$($zip.BaseName).exe"
-              Write-Host "--------------------------------------------------"
-              Write-Host "Ginagawang EXE: $($zip.Name) -> $exeName"
-              
-              $payload = [System.IO.File]::ReadAllBytes($zip.FullName)
-              $final = $stub + $config + $payload
-              
-              [System.IO.File]::WriteAllBytes($exeName, $final)
-          }
-          Write-Host "Tapos na ang conversion!"
-
-      - name: Upload all generated EXEs
+      - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Converted-EXE-Files
-          path: "*.exe"
+          name: RYZN-Launcher-Windows-EXE
+          path: release/**/*.exe
+          if-no-files-found: error
