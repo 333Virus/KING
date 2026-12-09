@@ -27,15 +27,20 @@ jobs:
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
           
-          # 3. Hanapin ang .exe (kailangan may .exe para magkaroon ng shortcut)
+          # 3. Hanapin ang .exe (Kung wala, wag mag-error, ituturo na lang sa folder)
           $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
-          if ($null -eq $exe) {
-              Write-Error "Walang .exe na nahanap sa ZIP mo! Siguraduhin na Windows app ito at hindi APK."
-              exit 1
-          }
           
-          $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
-          Write-Host "Main Executable na nakita: $exeRelative"
+          if ($null -ne $exe) {
+              $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
+              $iconLine = "Name: `"{autodesktop}\$baseName`"; Filename: `"{app}\$exeRelative`"; Tasks: desktopicon"
+              $runLine = "Filename: `"{app}\$exeRelative`"; Description: `"Launch $baseName`"; Flags: nowait postinstall skipifsilent"
+              Write-Host "May .exe na nahanap: $exeRelative"
+          } else {
+              # Walang .exe, buksan na lang yung folder
+              $iconLine = "Name: `"{autodesktop}\$baseName`"; Filename: `"{app}`"; Tasks: desktopicon"
+              $runLine = ""
+              Write-Host "Walang .exe na nahanap, maglalagay ng shortcut papunta sa folder."
+          }
 
           # 4. Gumawa ng Inno Setup Script (.iss)
           $issContent = @"
@@ -44,7 +49,6 @@ jobs:
           AppVersion=1.0
           DefaultDirName={autopf}\$baseName
           DefaultGroupName=$baseName
-          UninstallDisplayIcon={app}\$exeRelative
           Compression=lzma2
           SolidCompression=yes
           OutputDir=Output
@@ -54,14 +58,14 @@ jobs:
           Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          Name: "{autoprograms}\$baseName"; Filename: "{app}\$exeRelative"
-          Name: "{autodesktop}\$baseName"; Filename: "{app}\$exeRelative"; Tasks: desktopicon
+          Name: "{autoprograms}\$baseName"; Filename: "{app}"
+          $iconLine
 
           [Tasks]
           Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
 
           [Run]
-          Filename: "{app}\$exeRelative"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent
+          $runLine
           "@
           
           $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
