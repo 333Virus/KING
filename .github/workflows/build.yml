@@ -1,4 +1,4 @@
-name: Auto Convert ZIP to EXE
+name: Convert ZIP to EXE
 
 on:
   push:
@@ -6,81 +6,52 @@ on:
   workflow_dispatch:
 
 jobs:
-  auto-convert:
+  convert:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download 7zSD.sfx stub
+      - name: Extract ZIP and Convert to EXE
         shell: pwsh
         run: |
-          $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
-          Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
-          if ((Get-Item "7zSD.sfx").Length -lt 10000) {
-              Write-Error "Error downloading 7zSD.sfx"
-              exit 1
-          }
-
-      - name: Convert ZIP to EXE with Smart Auto-Run
-        shell: pwsh
-        run: |
-          # 1. Hanapin ang ZIP file
+          # 1. Hanapin ang ZIP file sa repo
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+          
           if ($null -eq $zipFile) {
-              Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file sa repo mo."
+              Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file."
               exit 1
           }
           
+          Write-Host "Nakita ang ZIP: $($zipFile.Name)"
           $baseName = $zipFile.BaseName
           $sevenZipArchive = "$baseName.7z"
           $exeName = "$baseName.exe"
-          $tempFolder = "temp_extract"
 
-          # 2. I-extract ang ZIP
+          # 2. I-extract muna ang ZIP para malinis ang loob
           Write-Host "Ini-extract ang ZIP..."
-          New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
-          Expand-Archive -Path $zipFile.FullName -DestinationPath $tempFolder -Force
+          New-Item -ItemType Directory -Path "temp_extract" -Force | Out-Null
+          Expand-Archive -Path $zipFile.FullName -DestinationPath "temp_extract" -Force
 
-          # 3. Hanapin ang tamang .exe at kunin ang exact path nito (hal. game.exe o folder\game.exe)
-          $exeFiles = Get-ChildItem -Path $tempFolder -Filter "*.exe" -Recurse
-          $runProgramLine = ""
-
-          if ($exeFiles.Count -gt 0) {
-              # Prioritize yung exe na kaparehas ng pangalan ng ZIP (e.g. KING.zip -> KING.exe)
-              $targetExe = $exeFiles | Where-Object { $_.BaseName -ieq $baseName } | Select-Object -First 1
-              if ($null -eq $targetExe) { $targetExe = $exeFiles[0] }
-              
-              # Kunin ang path RELATIVE sa loob ng zip (para mahanap ni 7-Zip)
-              $relativePath = $targetExe.FullName.Substring((Resolve-Path $tempFolder).Path.Length + 1)
-              Write-Host "Auto-run path na nahanap: $relativePath"
-              $runProgramLine = "RunProgram=`"$relativePath`""
-          } else {
-              Write-Host "Walang .exe na nakita. Extract-only mode (walang auto-run)."
-          }
-
-          # 4. I-compress pabalik sa 7z
+          # 3. I-compress ang laman papuntang .7z format
           Write-Host "Ginagawang 7z archive..."
-          Push-Location $tempFolder
+          Push-Location "temp_extract"
           & 7z a -t7z "..\$sevenZipArchive" "*" | Out-Null
           Pop-Location
 
-          # 5. Gumawa ng config.txt
-          @"
-          ;!@Install@!UTF-8!
-          Title="$baseName Setup"
-          $runProgramLine
-          ;!@InstallEnd@!
-          "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
+          # 4. Kunin ang STANDARD 7z.sfx (Extract-only GUI)
+          # Ito ay naka-install na sa GitHub Windows runner, walang auto-run, walang error.
+          Write-Host "Kinukuha ang standard 7z.sfx..."
+          Copy-Item "C:\Program Files\7-Zip\7z.sfx" "7z.sfx" -Force
 
-          # 6. Pagsamahin ang lahat para gawing EXE
+          # 5. Pagsamahin ang 7z.sfx at ang 7z archive para gawing EXE
           Write-Host "Binubuo ang final EXE..."
-          $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
-          $config = [System.IO.File]::ReadAllBytes("config.txt")
+          $stub = [System.IO.File]::ReadAllBytes("7z.sfx")
           $payload = [System.IO.File]::ReadAllBytes($sevenZipArchive)
 
-          $final = $stub + $config + $payload
+          $final = $stub + $payload
           [System.IO.File]::WriteAllBytes($exeName, $final)
+          
           Write-Host "Matagumpay na nagawa ang $exeName!"
 
       - name: Upload generated EXE
