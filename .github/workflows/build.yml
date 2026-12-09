@@ -1,4 +1,4 @@
-name: Auto Installer EXE
+name: Build Windows Installer
 
 on:
   push:
@@ -6,64 +6,71 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-installer:
+  build:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download 7zSD.sfx (Installer Module)
-        shell: pwsh
-        run: |
-          $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
-          Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
+      - name: Install Inno Setup
+        run: choco install innosetup -y
 
-      - name: Build Installer
+      - name: Prepare Files and Create Setup Script
         shell: pwsh
         run: |
           # 1. Hanapin ang ZIP
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-          if ($null -eq $zipFile) { Write-Error "Walang ZIP file!"; exit 1 }
-          
+          if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
           $baseName = $zipFile.BaseName
           
-          # 2. I-extract pansamantala para hanapin ang .exe
-          Expand-Archive -Path $zipFile.FullName -DestinationPath "temp_zip" -Force
+          # 2. I-extract ang ZIP
+          New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
+          Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
           
-          # 3. Hanapin ang unang .exe sa loob (para maging auto-run)
-          $exeFile = Get-ChildItem -Path "temp_zip" -Filter "*.exe" -Recurse | Select-Object -First 1
-          if ($null -eq $exeFile) {
-              Write-Error "Walang .exe na nakita sa loob ng ZIP mo! Siguraduhing may app na nakalagay."
+          # 3. Hanapin ang .exe (kailangan may .exe para magkaroon ng shortcut)
+          $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
+          if ($null -eq $exe) {
+              Write-Error "Walang .exe na nahanap sa ZIP mo! Siguraduhin na Windows app ito at hindi APK."
               exit 1
           }
           
-          # Kunin ang path relative sa loob ng zip (hal. "app.exe" o "folder/app.exe")
-          $exePath = $exeFile.FullName.Replace((Resolve-Path "temp_zip").Path + "\", "")
-          Write-Host "App na bubuksan: $exePath"
+          $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
+          Write-Host "Main Executable na nakita: $exeRelative"
 
-          # 4. Gawing .7z ang laman
-          7z a -t7z "payload.7z" ".\temp_zip\*" | Out-Null
+          # 4. Gumawa ng Inno Setup Script (.iss)
+          $issContent = @"
+          [Setup]
+          AppName=$baseName
+          AppVersion=1.0
+          DefaultDirName={autopf}\$baseName
+          DefaultGroupName=$baseName
+          UninstallDisplayIcon={app}\$exeRelative
+          Compression=lzma2
+          SolidCompression=yes
+          OutputDir=Output
+          OutputBaseFilename=${baseName}_Installer
 
-          # 5. Gumawa ng config para auto-run at silent extraction (GUIMode="2")
-          @"
-          ;!@Install@!UTF-8!
-          Title="$baseName Setup"
-          GUIMode="2"
-          RunProgram="$exePath"
-          ;!@InstallEnd@!
-          "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
+          [Files]
+          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-          # 6. Pagsamahin lahat para maging final EXE
-          $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
-          $config = [System.IO.File]::ReadAllBytes("config.txt")
-          $payload = [System.IO.File]::ReadAllBytes("payload.7z")
+          [Icons]
+          Name: "{autoprograms}\$baseName"; Filename: "{app}\$exeRelative"
+          Name: "{autodesktop}\$baseName"; Filename: "{app}\$exeRelative"; Tasks: desktopicon
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
+
+          [Run]
+          Filename: "{app}\$exeRelative"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent
+          "@
           
-          $final = $stub + $config + $payload
-          [System.IO.File]::WriteAllBytes("$baseName-Setup.exe", $final)
-          Write-Host "Tapos na!"
+          $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
 
-      - name: Upload EXE
+      - name: Compile Installer
+        run: iscc setup_script.iss
+
+      - name: Upload Installer EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Final-Installer
-          path: "*-Setup.exe"
+          name: Windows-Installer
+          path: Output/*.exe
