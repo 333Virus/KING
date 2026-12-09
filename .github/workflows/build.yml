@@ -1,43 +1,53 @@
-name: Build RYZN Launcher Windows
+name: Build SFX Installer
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  build-windows:
+  build-sfx:
     runs-on: windows-latest
-
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          # no cache: npm — avoid lockfile requirement
+      - name: Download 7zSD.sfx stub
+        shell: pwsh
+        run: |
+          # Kunin ang installer stub mula sa kilalang repo (o i-upload mo mismo sa repo mo)
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ghfw-build-extra/7zSD.sfx/master/7zSD.sfx" -OutFile "7zSD.sfx"
 
-      - name: Install dependencies
-        run: npm install
+      - name: Create config.txt
+        shell: pwsh
+        run: |
+          # Palitan ang "YourApp.exe" ng totoong pangalan ng program mo
+          @"
+          ;!@Install@!UTF-8!
+          Title="My App Installer"
+          RunProgram="YourApp.exe"
+          ;!@InstallEnd@!
+          "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-      - name: Build
-        run: npm run build
+      - name: Create archive.7z
+        shell: pwsh
+        run: |
+          # I-archive ang buong "dist" folder (palitan kung iba ang source folder mo)
+          7z a -t7z "archive.7z" "dist\*"
 
-      - name: Package Windows EXE
-        run: npx electron-builder --win nsis --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Concatenate into final EXE
+        shell: pwsh
+        run: |
+          # Pagsamahin: stub + config + archive
+          $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
+          $config = [System.IO.File]::ReadAllBytes("config.txt")
+          $archive = [System.IO.File]::ReadAllBytes("archive.7z")
+          
+          $final = $stub + $config + $archive
+          [System.IO.File]::WriteAllBytes("MyInstaller.exe", $final)
 
-      - name: Upload artifacts
+      - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ryzn-launcher-windows
-          path: |
-            release/**/*.exe
-            dist/**/*.exe
-          if-no-files-found: warn
+          name: installer-exe
+          path: MyInstaller.exe
