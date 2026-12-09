@@ -1,23 +1,79 @@
-name: Convert ZIP to EXE
+name: Build Windows Installer
 
 on:
-  workflow_dispatch: # Allows you to run this manually from the Actions tab
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
-  build-sfx:
-    runs-on: windows-latest # 7-Zip is pre-installed on Windows runners
+  build:
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Create Self-Extracting EXE using 7-Zip
-        shell: pwsh # Use PowerShell for Windows
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Prepare Files and Create Setup Script
+        shell: pwsh
         run: |
-          # Replace 'my-app.zip' with the actual path to your ZIP file
-          7z a -sfx "my-app-sfx.exe" "my-app.zip"
+          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+          if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
+          $baseName = $zipFile.BaseName
           
-      - name: Upload EXE as Artifact
+          New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
+          Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
+          
+          $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
+          
+          if ($null -ne $exe) {
+              $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
+              $iconPath = "{app}\$exeRelative"
+              $runTarget = "{app}\$exeRelative"
+          } else {
+              $iconPath = "{app}"
+              $runTarget = "{app}"
+          }
+
+          $issContent = @"
+          [Setup]
+          AppName=$baseName
+          AppVersion=1.0
+          DefaultDirName={localappdata}\$baseName
+          DefaultGroupName=$baseName
+          PrivilegesRequired=lowest
+          Compression=lzma2
+          SolidCompression=yes
+          OutputDir=Output
+          OutputBaseFilename=${baseName}_Installer
+          DisableProgramGroupPage=yes
+
+          [Dirs]
+          Name: "{app}"; Permissions: users-full
+
+          [Files]
+          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{userprograms}\$baseName"; Filename: "$iconPath"
+          Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
+
+          [Run]
+          ; 1. ALISIN ANG BLOCK NG WINDOWS (Unblock-File)
+          Filename: "powershell.exe"; Parameters: "-WindowStyle Hidden -Command `"Get-ChildItem -Path '{app}' -Recurse | Unblock-File`""; Flags: runhidden waituntilterminated
+          
+          ; 2. SUBUKANG BUKSAN GAMIT ANG EXPLORER (shellexec) PARA LUMAGPAS SA RESTRICTION
+          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: shellexec nowait postinstall skipifsilent
+          "@
+          
+          $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
+
+      - name: Compile Installer
+        run: iscc setup_script.iss
+
+      - name: Upload Installer EXE
         uses: actions/upload-artifact@v4
         with:
-          name: self-extracting-exe
-          path: my-app-sfx.exe
+          name: Windows-Installer
+          path: Output/*.exe
