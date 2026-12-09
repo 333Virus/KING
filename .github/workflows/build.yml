@@ -15,38 +15,31 @@ jobs:
       - name: Download 7zSD.sfx stub (Fixed URL)
         shell: pwsh
         run: |
-          # Diretso sa tamang file (valid URL)
           $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
           Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
           
-          # I-verify kung tama ang nadownload (hindi HTML error page)
           if ((Get-Item "7zSD.sfx").Length -lt 10000) {
-              Write-Error "Masyadong maliit ang file, malamang 404 error page ito. Check ang URL."
+              Write-Error "Masyadong maliit ang file, malamang 404 error page ito."
               exit 1
           }
 
       - name: Create config.txt
         shell: pwsh
         run: |
-          # IMPORTANTE: Palitan ang "YourApp.exe" ng totoong pangalan ng exe mo.
-          # Kung wala kang pina-auto-run, pwede mong alisin ang RunProgram line.
+          # PALITAN ITO: Ilagay ang totoong pangalan ng exe mo (e.g., KING.exe)
+          # Kung walang auto-run na program, alisin ang RunProgram line.
           @"
           ;!@Install@!UTF-8!
-          Title="My App Installer"
-          RunProgram="YourApp.exe"
+          Title="KING Installer"
+          RunProgram="KING.exe"
           ;!@InstallEnd@!
           "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
       - name: Create archive.7z
         shell: pwsh
         run: |
-          # IMPORTANTE: Palitan ang "dist\*" kung saan nakalagay ang mga files mo.
-          # Kung nasa root folder mismo ang files (kasama ang .git), gamitin ang:
-          # 7z a -t7z "archive.7z" ".\*" -xr!.git -xr!build.yml
-          
-          # Dito, assuming nasa "dist" folder ang mga files na gusto mong i-pack.
-          # Kung ZIP file lang ang gusto mong i-pack, palitan ng: 7z a -t7z "archive.7z" "yourfile.zip"
-          7z a -t7z "archive.7z" "dist\*"
+          # Kukunin lahat ng files sa root folder, EXCEPT sa .git, .github, at build.yml
+          7z a -t7z "archive.7z" ".\*" -xr!.git\* -xr!.github\* -xr!build.yml
 
       - name: Concatenate into final EXE
         shell: pwsh
@@ -56,12 +49,11 @@ jobs:
           $config = [System.IO.File]::ReadAllBytes("config.txt")
           $archive = [System.IO.File]::ReadAllBytes("archive.7z")
           
-          # Pagsamahin at i-save bilang final EXE
           $final = $stub + $config + $archive
-          [System.IO.File]::WriteAllBytes("MyInstaller.exe", $final)
+          [System.IO.File]::WriteAllBytes("KING_Installer.exe", $final)
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: installer-exe
-          path: MyInstaller.exe
+          name: KING-Installer
+          path: KING_Installer.exe
