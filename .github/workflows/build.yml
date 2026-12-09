@@ -1,29 +1,81 @@
-name: Build RYZN Launcher Windows
+name: Build Windows Installer
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Prepare Files and Create Setup Script
+        shell: pwsh
+        run: |
+          # 1. Hanapin ang ZIP
+          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+          if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
+          $baseName = $zipFile.BaseName
+          
+          # 2. I-extract ang ZIP
+          New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
+          Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
+          
+          # 3. Hanapin ang .exe (kung meron man)
+          $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
+          
+          if ($null -ne $exe) {
+              $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
+              $iconPath = "{app}\$exeRelative"
+              $runTarget = "{app}\$exeRelative"
+              Write-Host "May .exe na nahanap: $exeRelative"
+          } else {
+              # Walang .exe, buksan na lang yung mismong folder pagka-install
+              $iconPath = "{app}"
+              $runTarget = "{app}"
+              Write-Host "Walang .exe na nahanap. Folder ang bubuksan at ilalagay sa Desktop."
+          }
+
+          # 4. Gumawa ng Inno Setup Script (.iss)
+          $issContent = @"
+          [Setup]
+          AppName=$baseName
+          AppVersion=1.0
+          DefaultDirName={autopf}\$baseName
+          DefaultGroupName=$baseName
+          Compression=lzma2
+          SolidCompression=yes
+          OutputDir=Output
+          OutputBaseFilename=${baseName}_Installer
+          DisableProgramGroupPage=yes
+
+          [Files]
+          Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          ; Ito yung shortcut sa Start Menu
+          Name: "{autoprograms}\$baseName"; Filename: "$iconPath"
+          ; Ito yung shortcut sa Desktop (Laging gagawin, walang checkbox)
+          Name: "{autodesktop}\$baseName"; Filename: "$iconPath"
+
+          [Run]
+          ; Bubuksan ito pagkatapos ng installation
+          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent
+          "@
+          
+          $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
+
+      - name: Compile Installer
+        run: iscc setup_script.iss
+
+      - name: Upload Installer EXE
+        uses: actions/upload-artifact@v4
         with:
-          node-version: "22"
-      - run: npm install
-      - run: npm run build
-      - name: Make EXE
-        run: npx electron-builder --win nsis --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RYZN-Launcher-Windows-EXE
-          path: release/**/*.exe
-          if-no-files-found: error
+          name: Windows-Installer
+          path: Output/*.exe
