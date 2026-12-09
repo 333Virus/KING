@@ -1,9 +1,9 @@
-name: Build SFX Installer
+name: Build Self-Extracting EXE
 
 on:
   push:
     branches: [ main ]
-  workflow_dispatch:
+  workflow_dispatch: # Para pwede mo i-run manually
 
 jobs:
   build-sfx:
@@ -12,16 +12,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download 7zSD.sfx stub
+      - name: Download 7zSD.sfx stub (Fixed URL)
         shell: pwsh
         run: |
-          # Kunin ang installer stub mula sa kilalang repo (o i-upload mo mismo sa repo mo)
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ghfw-build-extra/7zSD.sfx/master/7zSD.sfx" -OutFile "7zSD.sfx"
+          # Diretso sa tamang file (valid URL)
+          $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
+          Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
+          
+          # I-verify kung tama ang nadownload (hindi HTML error page)
+          if ((Get-Item "7zSD.sfx").Length -lt 10000) {
+              Write-Error "Masyadong maliit ang file, malamang 404 error page ito. Check ang URL."
+              exit 1
+          }
 
       - name: Create config.txt
         shell: pwsh
         run: |
-          # Palitan ang "YourApp.exe" ng totoong pangalan ng program mo
+          # IMPORTANTE: Palitan ang "YourApp.exe" ng totoong pangalan ng exe mo.
+          # Kung wala kang pina-auto-run, pwede mong alisin ang RunProgram line.
           @"
           ;!@Install@!UTF-8!
           Title="My App Installer"
@@ -32,17 +40,23 @@ jobs:
       - name: Create archive.7z
         shell: pwsh
         run: |
-          # I-archive ang buong "dist" folder (palitan kung iba ang source folder mo)
+          # IMPORTANTE: Palitan ang "dist\*" kung saan nakalagay ang mga files mo.
+          # Kung nasa root folder mismo ang files (kasama ang .git), gamitin ang:
+          # 7z a -t7z "archive.7z" ".\*" -xr!.git -xr!build.yml
+          
+          # Dito, assuming nasa "dist" folder ang mga files na gusto mong i-pack.
+          # Kung ZIP file lang ang gusto mong i-pack, palitan ng: 7z a -t7z "archive.7z" "yourfile.zip"
           7z a -t7z "archive.7z" "dist\*"
 
       - name: Concatenate into final EXE
         shell: pwsh
         run: |
-          # Pagsamahin: stub + config + archive
+          # Pagsasamahin ang tatlong parte: Stub + Config + Archive
           $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
           $config = [System.IO.File]::ReadAllBytes("config.txt")
           $archive = [System.IO.File]::ReadAllBytes("archive.7z")
           
+          # Pagsamahin at i-save bilang final EXE
           $final = $stub + $config + $archive
           [System.IO.File]::WriteAllBytes("MyInstaller.exe", $final)
 
