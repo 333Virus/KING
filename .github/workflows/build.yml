@@ -22,43 +22,48 @@ jobs:
               exit 1
           }
 
-      - name: Auto-Convert ZIP to 7z and Create EXE
+      - name: Convert ZIP to EXE with Smart Auto-Run
         shell: pwsh
         run: |
-          # 1. Hanapin ang ZIP file sa repo
+          # 1. Hanapin ang ZIP file
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-          
           if ($null -eq $zipFile) {
-              Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file sa main folder ng repo mo."
+              Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file sa repo mo."
               exit 1
           }
           
-          Write-Host "Nakita ang ZIP: $($zipFile.Name)"
           $baseName = $zipFile.BaseName
           $sevenZipArchive = "$baseName.7z"
           $exeName = "$baseName.exe"
+          $tempFolder = "temp_extract"
 
-          # 2. I-extract muna ang laman ng ZIP
-          Write-Host "Ini-extract ang ZIP contents..."
-          New-Item -ItemType Directory -Path "temp_extract" -Force | Out-Null
-          Expand-Archive -Path $zipFile.FullName -DestinationPath "temp_extract" -Force
+          # 2. I-extract ang ZIP
+          Write-Host "Ini-extract ang ZIP..."
+          New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+          Expand-Archive -Path $zipFile.FullName -DestinationPath $tempFolder -Force
 
-          # 3. I-compress ang laman papuntang 7z (para mabasa ng 7zSD.sfx)
+          # 3. Hanapin ang tamang .exe at kunin ang exact path nito (hal. game.exe o folder\game.exe)
+          $exeFiles = Get-ChildItem -Path $tempFolder -Filter "*.exe" -Recurse
+          $runProgramLine = ""
+
+          if ($exeFiles.Count -gt 0) {
+              # Prioritize yung exe na kaparehas ng pangalan ng ZIP (e.g. KING.zip -> KING.exe)
+              $targetExe = $exeFiles | Where-Object { $_.BaseName -ieq $baseName } | Select-Object -First 1
+              if ($null -eq $targetExe) { $targetExe = $exeFiles[0] }
+              
+              # Kunin ang path RELATIVE sa loob ng zip (para mahanap ni 7-Zip)
+              $relativePath = $targetExe.FullName.Substring((Resolve-Path $tempFolder).Path.Length + 1)
+              Write-Host "Auto-run path na nahanap: $relativePath"
+              $runProgramLine = "RunProgram=`"$relativePath`""
+          } else {
+              Write-Host "Walang .exe na nakita. Extract-only mode (walang auto-run)."
+          }
+
+          # 4. I-compress pabalik sa 7z
           Write-Host "Ginagawang 7z archive..."
-          Push-Location "temp_extract"
+          Push-Location $tempFolder
           & 7z a -t7z "..\$sevenZipArchive" "*" | Out-Null
           Pop-Location
-
-          # 4. Awtomatikong hanapin ang unang .exe sa loob ng archive
-          $exeInsideArchive = ( & 7z l -ba $sevenZipArchive | Select-String "\.exe$" | ForEach-Object { $_.Line.Split(' ')[-1] } | Select-Object -First 1 )
-
-          if ($exeInsideArchive) {
-              Write-Host "Nakita ang executable: $exeInsideArchive. Ito ang auto-run."
-              $runProgramLine = "RunProgram=`"$exeInsideArchive`""
-          } else {
-              Write-Host "Walang .exe na nakita. Extract-only mode."
-              $runProgramLine = ""
-          }
 
           # 5. Gumawa ng config.txt
           @"
@@ -68,7 +73,7 @@ jobs:
           ;!@InstallEnd@!
           "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-          # 6. Pagsamahin ang Stub + Config + 7z Archive
+          # 6. Pagsamahin ang lahat para gawing EXE
           Write-Host "Binubuo ang final EXE..."
           $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
           $config = [System.IO.File]::ReadAllBytes("config.txt")
@@ -76,7 +81,6 @@ jobs:
 
           $final = $stub + $config + $payload
           [System.IO.File]::WriteAllBytes($exeName, $final)
-          
           Write-Host "Matagumpay na nagawa ang $exeName!"
 
       - name: Upload generated EXE
