@@ -1,4 +1,4 @@
-name: Build App and Installer
+name: Build Real EXE Installer
 
 on:
   push:
@@ -12,69 +12,67 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # ---------------------------------------------------------
-      # STEP 1: I-COMPILE ANG SOURCE CODE PARA MAGING EXE
-      # ---------------------------------------------------------
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
-      - name: Install Dependencies and PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install pyinstaller
-          # Kung may requirements.txt ka, i-uncomment ito:
-          # pip install -r requirements.txt
-
-      - name: Compile Python to EXE
-        run: |
-          # Palitan ang "main.py" kung iba ang pangalan ng main file mo
-          # --onefile: isang EXE lang ang output
-          # --noconsole: walang black cmd window na lalabas (para sa GUI apps)
-          pyinstaller --onefile --noconsole --name="MyApp" main.py
-          
-          # Ang compiled EXE ay nasa "dist" folder (dist/MyApp.exe)
-
-      # ---------------------------------------------------------
-      # STEP 2: GAWING INSTALLER ANG COMPILED EXE
-      # ---------------------------------------------------------
       - name: Install Inno Setup
         run: choco install innosetup -y
+
+      - name: Extract ZIP and Verify Contents
+        shell: pwsh
+        run: |
+          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+          if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
+          
+          New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
+          Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
+          
+          Write-Host "=== ITO ANG MGA LAMAN NG ZIP MO ==="
+          Get-ChildItem -Path "app_files" -Recurse | Select-Object FullName
 
       - name: Create Setup Script
         shell: pwsh
         run: |
-          # Gumamit ng array para walang indentation issues
+          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
+          $baseName = $zipFile.BaseName
+          
+          # Hanapin ang totoong EXE
+          $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
+          
+          if ($null -ne $exe) {
+              $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
+              $iconPath = "{app}\$exeRelative"
+              $runTarget = "{app}\$exeRelative"
+              Write-Host "Nahanap ang EXE: $exeRelative"
+          } else {
+              Write-Error "WALANG .EXE NA NAHANAP SA LOOB NG ZIP! Kung source code lang ang laman, kailangan mo muna itong i-compile."
+              exit 1
+          }
+
           $issLines = @(
               "[Setup]",
-              "AppName=MyApp",
+              "AppName=$baseName",
               "AppVersion=1.0",
-              "DefaultDirName={localappdata}\MyApp",
-              "DefaultGroupName=MyApp",
+              "DefaultDirName={localappdata}\$baseName",
+              "DefaultGroupName=$baseName",
               "PrivilegesRequired=lowest",
               "Compression=lzma2",
               "SolidCompression=yes",
               "OutputDir=Output",
-              "OutputBaseFilename=MyApp_Installer",
+              "OutputBaseFilename=${baseName}_Installer",
               "DisableProgramGroupPage=yes",
               "",
               "[Dirs]",
               "Name: ""{app}""; Permissions: users-full",
               "",
               "[Files]",
-              "; Kukunin nito yung EXE na ginawa ng PyInstaller sa dist folder",
-              "Source: ""dist\MyApp.exe""; DestDir: ""{app}""; Flags: ignoreversion",
+              "Source: ""app_files\*""; DestDir: ""{app}""; Flags: ignoreversion recursesubdirs createallsubdirs",
               "",
               "[Icons]",
-              "Name: ""{userprograms}\MyApp""; Filename: ""{app}\MyApp.exe""",
-              "Name: ""{userdesktop}\MyApp""; Filename: ""{app}\MyApp.exe""",
+              "Name: ""{userprograms}\$baseName""; Filename: ""$iconPath""",
+              "Name: ""{userdesktop}\$baseName""; Filename: ""$iconPath""",
               "",
               "[Run]",
-              "Filename: ""{app}\MyApp.exe""; Description: ""Launch MyApp""; Flags: shellexec nowait postinstall skipifsilent",
+              "Filename: ""$runTarget""; Description: ""Launch $baseName""; Flags: shellexec nowait postinstall skipifsilent",
               "",
               "[Code]",
-              "; Ito yung nag-aalis ng Windows block (Zone.Identifier) para hindi ma-block ang EXE",
               "procedure CurStepChanged(CurStep: TSetupStep);",
               "var",
               "  ResultCode: Integer;",
@@ -88,14 +86,11 @@ jobs:
           
           $issLines -join "`r`n" | Out-File -FilePath "setup_script.iss" -Encoding utf8
 
-      - name: Compile Installer
+      - name: Compile EXE Installer
         run: iscc setup_script.iss
 
-      # ---------------------------------------------------------
-      # STEP 3: I-UPLOAD ANG FINAL INSTALLER
-      # ---------------------------------------------------------
-      - name: Upload Installer EXE
+      - name: Upload Final EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-Installer
+          name: Final-Windows-Installer
           path: Output/*.exe
