@@ -1,4 +1,4 @@
-name: Build Real EXE Installer
+name: Auto-Compile Source to EXE and Installer
 
 on:
   push:
@@ -12,20 +12,79 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Inno Setup
-        run: choco install innosetup -y
+      - name: Setup Python (Kung Python ang project)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
 
-      - name: Extract ZIP and Verify Contents
+      - name: Setup Node.js (Kung Electron/Node.js ang project)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Extract ZIP
         shell: pwsh
         run: |
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
           if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
+          $baseName = $zipFile.BaseName
           
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
           
-          Write-Host "=== ITO ANG MGA LAMAN NG ZIP MO ==="
-          Get-ChildItem -Path "app_files" -Recurse | Select-Object FullName
+          Write-Host "=== MGA LAMAN NG ZIP ==="
+          Get-ChildItem -Path "app_files" -Recurse | Select-Object Name | Format-Table
+
+      # =========================================================
+      # ITO ANG MAG-CO-COMPILE MULA SOURCE CODE PAPUNTANG EXE
+      # =========================================================
+      - name: Compile Source Code to EXE
+        shell: pwsh
+        run: |
+          $compiled = $false
+          New-Item -ItemType Directory -Path "compiled_app" -Force | Out-Null
+
+          # 1. Subukan kung Node.js / Electron (.json, .js)
+          if (Test-Path "app_files/package.json") {
+              Write-Host "Node.js/Electron detected. Compiling..."
+              cd app_files
+              npm install
+              # Subukang i-compile gamit ang electron-builder o pkg
+              npx electron-builder --win portable || npx pkg . --targets node20-win-x64 --out-path ../compiled_app
+              cd ..
+              $compiled = $true
+          }
+          
+          # 2. Subukan kung C# / .NET (.csproj, .sln)
+          elseif (Get-ChildItem "app_files" -Filter "*.csproj" -Recurse) {
+              Write-Host "C#/.NET detected. Compiling..."
+              $proj = Get-ChildItem "app_files" -Filter "*.csproj" -Recurse | Select-Object -First 1
+              dotnet publish $proj.FullName -c Release -r win-x64 --self-contained true -o "compiled_app"
+              $compiled = $true
+          }
+          
+          # 3. Subukan kung Python (.py)
+          elseif ((Test-Path "app_files/requirements.txt") -or (Get-ChildItem "app_files" -Filter "*.py" -Recurse)) {
+              Write-Host "Python detected. Compiling with PyInstaller..."
+              pip install pyinstaller
+              if (Test-Path "app_files/requirements.txt") { pip install -r app_files/requirements.txt }
+              
+              # Hanapin ang main python file
+              $mainPy = Get-ChildItem "app_files" -Filter "main.py" -Recurse | Select-Object -First 1
+              if ($null -eq $mainPy) { $mainPy = Get-ChildItem "app_files" -Filter "app.py" -Recurse | Select-Object -First 1 }
+              if ($null -eq $mainPy) { $mainPy = Get-ChildItem "app_files" -Filter "*.py" -Recurse | Select-Object -First 1 }
+              
+              pyinstaller --onefile --noconsole --distpath "compiled_app" $mainPy.FullName
+              $compiled = $true
+          }
+
+          if (-not $compiled) {
+              Write-Error "HINDI MATUKOY ANG LANGUAGE! Siguraduhing may package.json (Node), .csproj (C#), o .py (Python) sa loob ng ZIP."
+              exit 1
+          }
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
 
       - name: Create Setup Script
         shell: pwsh
@@ -33,18 +92,18 @@ jobs:
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
           $baseName = $zipFile.BaseName
           
-          # Hanapin ang totoong EXE
-          $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
+          # Hanapin ang EXE sa "compiled_app" folder
+          $exe = Get-ChildItem -Path "compiled_app" -Filter "*.exe" -Recurse | Select-Object -First 1
           
-          if ($null -ne $exe) {
-              $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
-              $iconPath = "{app}\$exeRelative"
-              $runTarget = "{app}\$exeRelative"
-              Write-Host "Nahanap ang EXE: $exeRelative"
-          } else {
-              Write-Error "WALANG .EXE NA NAHANAP SA LOOB NG ZIP! Kung source code lang ang laman, kailangan mo muna itong i-compile."
+          if ($null -eq $exe) {
+              Write-Error "NABIGO ANG COMPILATION. Walang EXE na nagenerate."
               exit 1
           }
+          
+          $exeRelative = $exe.FullName.Replace((Resolve-Path "compiled_app").Path + "\", "")
+          $iconPath = "{app}\$exeRelative"
+          $runTarget = "{app}\$exeRelative"
+          Write-Host "Nahanap ang Compiled EXE: $exeRelative"
 
           $issLines = @(
               "[Setup]",
@@ -63,7 +122,8 @@ jobs:
               "Name: ""{app}""; Permissions: users-full",
               "",
               "[Files]",
-              "Source: ""app_files\*""; DestDir: ""{app}""; Flags: ignoreversion recursesubdirs createallsubdirs",
+              "; Kinukuha nito pati na ang mga DLLs o assets na nagenerate ng compiler",
+              "Source: ""compiled_app\*""; DestDir: ""{app}""; Flags: ignoreversion recursesubdirs createallsubdirs",
               "",
               "[Icons]",
               "Name: ""{userprograms}\$baseName""; Filename: ""$iconPath""",
@@ -92,5 +152,5 @@ jobs:
       - name: Upload Final EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Final-Windows-Installer
+          name: Final-Installer-EXE
           path: Output/*.exe
