@@ -26,13 +26,13 @@ jobs:
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
           
-          Write-Host "=== MGA LAMAN NG ZIP ==="
-          Get-ChildItem -Path "app_files" -Recurse -Depth 2 | Select-Object FullName
+          Write-Host "=== NAKUHA ANG MGA FILES ==="
+          Get-ChildItem -Path "app_files" | Select-Object Name
 
       - name: Compile Electron to EXE
         shell: pwsh
         run: |
-          # 1. Hanapin ang package.json kahit na may nested folder
+          # 1. Hanapin ang package.json (kahit nested)
           Write-Host "Hinahanap ang package.json..."
           $pkgFile = Get-ChildItem -Path "app_files" -Filter "package.json" -Recurse -File | Where-Object { $_.DirectoryName -notlike "*node_modules*" } | Select-Object -First 1
           
@@ -41,18 +41,26 @@ jobs:
               exit 1
           }
           
-          # Kunin ang folder kung saan naroon ang package.json
           $appDir = $pkgFile.DirectoryName
           Write-Host "Nahanap ang package.json sa: $appDir"
           
-          # Pumunta sa tamang folder at i-install
           Set-Location $appDir
+          
+          # 2. I-install ang dependencies
           npm install
           
-          # 2. Patakbuhin ang electron-builder
-          npx electron-builder --win portable --publish never
+          # 3. I-verify kung may laman ang Electron dist folder (workaround sa CI download failure)
+          $electronDist = Join-Path (Get-Location) "node_modules\electron\dist"
+          if (-not (Test-Path $electronDist) -or (Get-ChildItem $electronDist -ErrorAction SilentlyContinue | Measure-Object).Count -eq 0) {
+              Write-Host "⚠️ Empty ang Electron dist folder. Sinusubukang i-download muli..."
+              npx electron-install
+          }
           
-          # 3. Hanapin ang EXE (kadalasan nasa 'dist' folder)
+          # 4. Patakbuhin ang electron-builder gamit ang explicit file inclusion
+          Write-Host "Sinisimulan ang pag-compile gamit ang electron-builder..."
+          npx electron-builder --win portable --publish never --files "dist/**/*" --files "main.js" --files "preload.js"
+          
+          # 5. Hanapin ang EXE (kadalasan nasa 'dist' folder)
           Write-Host "=== MGA NAGENERATE NA FILES ==="
           Get-ChildItem -Path "dist" -Recurse
           
@@ -62,7 +70,6 @@ jobs:
               exit 1
           }
           
-          # I-save ang path ng EXE sa environment variable para magamit sa susunod na step
           $exePath = $exe.FullName
           Write-Host "Matagumpay na na-compile: $exePath"
           Add-Content -Path $env:GITHUB_ENV -Value "COMPILED_EXE_PATH=$exePath"
@@ -82,12 +89,9 @@ jobs:
               exit 1
           }
           
-          # Kunin ang folder ng app (kung saan ang package.json) para malaman kung saan ilalagay ang files
-          $appDir = Split-Path -Parent $compiledExe
-          # Pwedeng i-adjust ito kung ang dist ay nasa loob ng app folder
-          # Pero karaniwan, ang buong app folder ang kinukuha.
+          $exeRelative = $compiledExe.Replace((Resolve-Path "app_files").Path + "\", "")
+          Write-Host "Gagamitin ang EXE: $exeRelative"
           
-          # Gumawa ng Inno Setup script
           $issLines = @(
               "[Setup]",
               "AppName=$baseName",
@@ -105,17 +109,14 @@ jobs:
               "Name: ""{app}""; Permissions: users-full",
               "",
               "[Files]",
-              "; Kinukuha ang lahat ng laman ng app folder (kasama ang dist at iba pa)",
               "Source: ""app_files\*""; DestDir: ""{app}""; Flags: ignoreversion recursesubdirs createallsubdirs",
               "",
               "[Icons]",
-              "; Gumagawa ng shortcut sa Start Menu at Desktop",
-              "Name: ""{userprograms}\$baseName""; Filename: ""{app}\$([System.IO.Path]::GetFileName($compiledExe))""",
-              "Name: ""{userdesktop}\$baseName""; Filename: ""{app}\$([System.IO.Path]::GetFileName($compiledExe))""",
+              "Name: ""{userprograms}\$baseName""; Filename: ""{app}\$exeRelative""",
+              "Name: ""{userdesktop}\$baseName""; Filename: ""{app}\$exeRelative""",
               "",
               "[Run]",
-              "; Pagkatapos ng install, awtomatikong bubuksan ang app",
-              "Filename: ""{app}\$([System.IO.Path]::GetFileName($compiledExe))""; Description: ""Launch $baseName""; Flags: shellexec nowait postinstall skipifsilent"
+              "Filename: ""{app}\$exeRelative""; Description: ""Launch $baseName""; Flags: shellexec nowait postinstall skipifsilent"
           )
           
           $issLines -join "`r`n" | Out-File -FilePath "setup_script.iss" -Encoding utf8
