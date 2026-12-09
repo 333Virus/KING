@@ -1,4 +1,4 @@
-name: Build Windows EXE
+name: Auto Convert ZIP to EXE
 
 on:
   push:
@@ -6,37 +6,63 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  auto-convert:
     runs-on: windows-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20 # Palitan kung ibang version ng Node ang kailangan ng app mo
+      - name: Download 7zSD.sfx stub
+        shell: pwsh
+        run: |
+          $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
+          Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
+          if ((Get-Item "7zSD.sfx").Length -lt 10000) {
+              Write-Error "Error downloading 7zSD.sfx"
+              exit 1
+          }
 
-      - name: Install dependencies
-        # KUNG NASA SUB-FOLDER ANG PACKAGE.JSON MO, I-UNCOMMENT AT PALITAN ITO:
-        # working-directory: ./pangalan-ng-folder
-        run: npm install
+      - name: Create config.txt
+        shell: pwsh
+        run: |
+          # Kung may specific na exe sa loob ng zip mo na gusto mong auto-run pagka-extract,
+          # i-uncomment at palitan ang RunProgram (e.g., RunProgram="setup.exe")
+          @"
+          ;!@Install@!UTF-8!
+          Title="Self-Extracting Archive"
+          ;RunProgram="YourApp.exe"
+          ;!@InstallEnd@!
+          "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-      - name: Build
-        # working-directory: ./pangalan-ng-folder
-        run: npm run build
+      - name: Auto-Convert ZIP to EXE
+        shell: pwsh
+        run: |
+          # Hahanapin lahat ng .zip files sa root ng repo mo
+          $zips = Get-ChildItem -Filter "*.zip"
+          
+          if ($zips.Count -eq 0) {
+              Write-Error "WALANG ZIP FILE NA NAHANAP! Mag-upload ka muna ng .zip file sa repo mo."
+              exit 1
+          }
 
-      - name: Package real Windows EXE
-        # working-directory: ./pangalan-ng-folder
-        # Palitan ang 'make' base sa nasa package.json mo (e.g., electron-builder, pkg, etc.)
-        run: npm run make 
+          # Basahin ang Stub at Config sa memory
+          $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
+          $config = [System.IO.File]::ReadAllBytes("config.txt")
 
-      - name: Upload EXE artifact
+          # I-loop ang bawat zip at gawing EXE
+          foreach ($zip in $zips) {
+              $exeName = "$($zip.BaseName).exe"
+              Write-Host "Ginagawang EXE: $($zip.Name) -> $exeName"
+              
+              $payload = [System.IO.File]::ReadAllBytes($zip.FullName)
+              $final = $stub + $config + $payload
+              
+              [System.IO.File]::WriteAllBytes($exeName, $final)
+          }
+          Write-Host "Tapos na! Successful ang conversion."
+
+      - name: Upload generated EXEs
         uses: actions/upload-artifact@v4
         with:
-          name: Windows-EXE
-          # Hahanapin nito lahat ng .exe sa loob ng 'out' o 'dist' folder
-          path: |
-            out/**/*.exe
-            dist/**/*.exe
+          name: Converted-EXE
+          path: "*.exe"
