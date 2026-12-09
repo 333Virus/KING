@@ -27,19 +27,16 @@ jobs:
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
           
-          # 3. Hanapin ang .exe (kung meron man)
+          # 3. Hanapin ang .exe
           $exe = Get-ChildItem -Path "app_files" -Filter "*.exe" -Recurse | Select-Object -First 1
           
           if ($null -ne $exe) {
               $exeRelative = $exe.FullName.Replace((Resolve-Path "app_files").Path + "\", "")
               $iconPath = "{app}\$exeRelative"
               $runTarget = "{app}\$exeRelative"
-              Write-Host "May .exe na nahanap: $exeRelative"
           } else {
-              # Walang .exe, buksan na lang yung mismong folder pagka-install
               $iconPath = "{app}"
               $runTarget = "{app}"
-              Write-Host "Walang .exe na nahanap. Folder ang bubuksan at ilalagay sa Desktop."
           }
 
           # 4. Gumawa ng Inno Setup Script (.iss)
@@ -55,18 +52,20 @@ jobs:
           OutputBaseFilename=${baseName}_Installer
           DisableProgramGroupPage=yes
 
+          [Dirs]
+          ; BIBIGYAN NG FULL ACCESS ANG FOLDER PARA MAKAPAG-EXECUTE
+          Name: "{app}"; Permissions: everyone-full
+
           [Files]
           Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          ; Ito yung shortcut sa Start Menu
           Name: "{autoprograms}\$baseName"; Filename: "$iconPath"
-          ; Ito yung shortcut sa Desktop (Laging gagawin, walang checkbox)
           Name: "{autodesktop}\$baseName"; Filename: "$iconPath"
 
           [Run]
-          ; Bubuksan ito pagkatapos ng installation
-          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent
+          ; RUNASCURRENTUSER: PIPILITIN NA NORMAL USER ANG MAG-RUN, HINDI ADMIN
+          Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent runascurrentuser
           "@
           
           $issContent | Out-File -FilePath "setup_script.iss" -Encoding utf8
