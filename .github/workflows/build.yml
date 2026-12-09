@@ -1,84 +1,23 @@
-# ==========================================
-# AUTOMATIC ZIP TO EXE BUILDER (LOCAL VERSION)
-# ==========================================
+name: Convert ZIP to EXE
 
-Write-Host "Starting Build Process..." -ForegroundColor Cyan
+on:
+  workflow_dispatch: # Allows you to run this manually from the Actions tab
 
-# 1. Hanapin ang ZIP file sa kasalukuyang folder
-$zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-if ($null -eq $zipFile) {
-    Write-Host "ERROR: Walang ZIP file na nahanap sa folder na ito!" -ForegroundColor Red
-    Write-Host "Ilagay mo yung ZIP file sa parehong folder kung saan mo pinapatakbo itong script."
-    Pause
-    exit
-}
+jobs:
+  build-sfx:
+    runs-on: windows-latest # 7-Zip is pre-installed on Windows runners
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-$baseName = $zipFile.BaseName
-$exeName = "$baseName-Setup.exe"
-Write-Host "Nakita ang ZIP: $($zipFile.Name)" -ForegroundColor Green
-
-# 2. I-extract ang ZIP sa temp folder
-Write-Host "Ini-extract ang ZIP..." -ForegroundColor Yellow
-$tempFolder = "temp_extract"
-if (Test-Path $tempFolder) { Remove-Item -Path $tempFolder -Recurse -Force }
-New-Item -ItemType Directory -Path $tempFolder | Out-Null
-Expand-Archive -Path $zipFile.FullName -DestinationPath $tempFolder -Force
-
-# 3. ALISIN ANG WINDOWS BLOCK (Para iwas Access Denied)
-Write-Host "Inaalis ang Windows security blocks sa mga files..." -ForegroundColor Yellow
-Get-ChildItem -Path $tempFolder -Recurse | Unblock-File
-
-# 4. Hanapin ang .exe
-$exeFile = Get-ChildItem -Path $tempFolder -Filter "*.exe" -Recurse | Select-Object -First 1
-if ($null -eq $exeFile) {
-    Write-Host "WARNING: Walang .exe na nahanap sa ZIP. Extract-only mode." -ForegroundColor Yellow
-    $runProgramLine = ""
-} else {
-    $exeRelativePath = $exeFile.FullName.Replace((Resolve-Path $tempFolder).Path + "\", "")
-    Write-Host "Nakita ang App: $exeRelativePath" -ForegroundColor Green
-    $runProgramLine = "RunProgram=`"$exeRelativePath`""
-}
-
-# 5. Gumawa ng config.txt para sa 7-Zip
-@"
-;!@Install@!UTF-8!
-Title="$baseName Installer"
-GUIMode="2"
-$runProgramLine
-;!@InstallEnd@!
-"@ | Out-File -FilePath "config.txt" -Encoding ascii
-
-# 6. I-compress pabalik sa 7z (kailangan naka-install ang 7-Zip sa PC mo)
-Write-Host "Ginagawang 7z archive..." -ForegroundColor Yellow
-$sevenZipPath = "C:\Program Files\7-Zip\7z.exe"
-if (!(Test-Path $sevenZipPath)) {
-    $sevenZipPath = "7z" # Fallback kung nasa PATH
-}
-
-Push-Location $tempFolder
-& $sevenZipPath a -t7z "..\payload.7z" "*" | Out-Null
-Pop-Location
-
-# 7. I-download ang 7zSD.sfx (Installer module)
-Write-Host "Kinukuha ang SFX module..." -ForegroundColor Yellow
-if (!(Test-Path "7zSD.sfx")) {
-    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx" -OutFile "7zSD.sfx"
-}
-
-# 8. Pagsamahin lahat para gawing EXE
-Write-Host "Binubuo ang final EXE..." -ForegroundColor Cyan
-$stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
-$config = [System.IO.File]::ReadAllBytes("config.txt")
-$payload = [System.IO.File]::ReadAllBytes("payload.7z")
-
-$final = $stub + $config + $payload
-[System.IO.File]::WriteAllBytes($exeName, $final)
-
-# 9. Linisin ang mga temp files
-Remove-Item -Path $tempFolder -Recurse -Force
-Remove-Item -Path "payload.7z" -Force
-Remove-Item -Path "config.txt" -Force
-
-Write-Host "SUCCESS! Nagawa na ang installer: $exeName" -ForegroundColor Green
-Write-Host "Pwede mo nang i-double click yung EXE na yun para i-test." -ForegroundColor Green
-Pause
+      - name: Create Self-Extracting EXE using 7-Zip
+        shell: pwsh # Use PowerShell for Windows
+        run: |
+          # Replace 'my-app.zip' with the actual path to your ZIP file
+          7z a -sfx "my-app-sfx.exe" "my-app.zip"
+          
+      - name: Upload EXE as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: self-extracting-exe
+          path: my-app-sfx.exe
