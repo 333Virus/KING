@@ -3,7 +3,7 @@ name: Build Self-Extracting EXE
 on:
   push:
     branches: [ main ]
-  workflow_dispatch: # Para pwede mo i-run manually
+  workflow_dispatch:
 
 jobs:
   build-sfx:
@@ -26,8 +26,6 @@ jobs:
       - name: Create config.txt
         shell: pwsh
         run: |
-          # PALITAN ITO: Ilagay ang totoong pangalan ng exe mo (e.g., KING.exe)
-          # Kung walang auto-run na program, alisin ang RunProgram line.
           @"
           ;!@Install@!UTF-8!
           Title="KING Installer"
@@ -35,21 +33,30 @@ jobs:
           ;!@InstallEnd@!
           "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-      - name: Create archive.7z
+      - name: Verify ZIP file exists
         shell: pwsh
         run: |
-          # Kukunin lahat ng files sa root folder, EXCEPT sa .git, .github, at build.yml
-          7z a -t7z "archive.7z" ".\*" -xr!.git\* -xr!.github\* -xr!build.yml
+          # PALITAN ITO: Ilagay ang exact filename ng ZIP file mo sa GitHub
+          $zipFile = "app.zip"
+          
+          if (!(Test-Path $zipFile)) {
+              Write-Error "Hindi mahanap ang $zipFile! Siguraduhing na-upload mo ito sa repo."
+              exit 1
+          }
 
       - name: Concatenate into final EXE
         shell: pwsh
         run: |
-          # Pagsasamahin ang tatlong parte: Stub + Config + Archive
+          # PALITAN ITO: Dapat parehas sa taas
+          $zipFile = "app.zip"
+          
+          # Pagsasamahin ang Stub + Config + ZIP file mo
           $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
           $config = [System.IO.File]::ReadAllBytes("config.txt")
-          $archive = [System.IO.File]::ReadAllBytes("archive.7z")
+          $payload = [System.IO.File]::ReadAllBytes($zipFile) 
           
-          $final = $stub + $config + $archive
+          # Bubuo na ng EXE
+          $final = $stub + $config + $payload
           [System.IO.File]::WriteAllBytes("KING_Installer.exe", $final)
 
       - name: Upload EXE artifact
