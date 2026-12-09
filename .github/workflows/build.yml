@@ -1,4 +1,4 @@
-name: Build Self-Extracting EXE
+name: Auto Convert ZIP to EXE
 
 on:
   push:
@@ -6,61 +6,62 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-sfx:
+  auto-convert:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download 7zSD.sfx stub (Fixed URL)
+      - name: Download 7zSD.sfx stub
         shell: pwsh
         run: |
           $url = "https://raw.githubusercontent.com/git-for-windows/build-extra/master/7-Zip/7zSD.sfx"
           Invoke-WebRequest -Uri $url -OutFile "7zSD.sfx"
-          
           if ((Get-Item "7zSD.sfx").Length -lt 10000) {
               Write-Error "Masyadong maliit ang file, malamang 404 error page ito."
               exit 1
           }
 
-      - name: Create config.txt
+      - name: Create base config.txt
         shell: pwsh
         run: |
+          # Generic config lang ito. Pagka-extract, lalabas yung files.
           @"
           ;!@Install@!UTF-8!
-          Title="KING Installer"
-          RunProgram="KING.exe"
+          Title="Self-Extracting Archive"
           ;!@InstallEnd@!
           "@ | Out-File -FilePath "config.txt" -Encoding utf8NoBOM
 
-      - name: Verify ZIP file exists
+      - name: Auto-Convert all ZIPs to EXEs
         shell: pwsh
         run: |
-          # PALITAN ITO: Ilagay ang exact filename ng ZIP file mo sa GitHub
-          $zipFile = "app.zip"
+          # 1. Hanapin lahat ng .zip files sa repo
+          $zips = Get-ChildItem -Filter "*.zip"
           
-          if (!(Test-Path $zipFile)) {
-              Write-Error "Hindi mahanap ang $zipFile! Siguraduhing na-upload mo ito sa repo."
-              exit 1
+          if ($zips.Count -eq 0) {
+              Write-Host "Walang ZIP file na nahanap sa repo. I-upload mo muna bago mag-build."
+              exit 0
           }
 
-      - name: Concatenate into final EXE
-        shell: pwsh
-        run: |
-          # PALITAN ITO: Dapat parehas sa taas
-          $zipFile = "app.zip"
-          
-          # Pagsasamahin ang Stub + Config + ZIP file mo
+          # Basahin ang Stub at Config sa memory
           $stub = [System.IO.File]::ReadAllBytes("7zSD.sfx")
           $config = [System.IO.File]::ReadAllBytes("config.txt")
-          $payload = [System.IO.File]::ReadAllBytes($zipFile) 
-          
-          # Bubuo na ng EXE
-          $final = $stub + $config + $payload
-          [System.IO.File]::WriteAllBytes("KING_Installer.exe", $final)
 
-      - name: Upload EXE artifact
+          # 2. I-loop ang bawat zip at gawing EXE
+          foreach ($zip in $zips) {
+              $exeName = "$($zip.BaseName).exe"
+              Write-Host "--------------------------------------------------"
+              Write-Host "Ginagawang EXE: $($zip.Name) -> $exeName"
+              
+              $payload = [System.IO.File]::ReadAllBytes($zip.FullName)
+              $final = $stub + $config + $payload
+              
+              [System.IO.File]::WriteAllBytes($exeName, $final)
+          }
+          Write-Host "Tapos na ang conversion!"
+
+      - name: Upload all generated EXEs
         uses: actions/upload-artifact@v4
         with:
-          name: KING-Installer
-          path: KING_Installer.exe
+          name: Converted-EXE-Files
+          path: "*.exe"
