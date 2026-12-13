@@ -23,30 +23,41 @@ jobs:
           if (Test-Path package-lock.json) { npm ci } else { npm install }
           if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 
+      - name: Ensure TypeScript is available
+        shell: pwsh
+        run: |
+          if (-not (Test-Path node_modules/typescript)) {
+            npm install --no-save typescript
+            if ($LASTEXITCODE -ne 0) { throw "typescript install failed" }
+          }
+
       - name: Compile TypeScript
         shell: pwsh
         run: |
-          npx tsc
-          if ($LASTEXITCODE -ne 0) { throw "tsc failed" }
+          if (-not (Test-Path tsconfig.json)) { throw "Walang tsconfig.json sa root ng repo" }
+          npx tsc -p tsconfig.json
+          if ($LASTEXITCODE -ne 0) { throw "tsc failed, tingnan ang errors sa log" }
 
       - name: Detect entry point
         id: entry
         shell: pwsh
         run: |
+          if (-not (Test-Path package.json)) { throw "Walang package.json sa root ng repo" }
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
           $main = $pkg.main
-          if (-not $main) { throw "package.json walang 'main' field" }
-          if ($main -notlike "*.js") { throw "'main' ay dapat compiled .js, hindi: $main" }
-          if (-not (Test-Path $main)) { throw "Wala ang compiled entry: $main" }
+          if (-not $main) { throw 'package.json walang "main" field. Idagdag, halimbawa: "main": "dist/index.js"' }
+          if (-not (Test-Path $main)) { throw "Wala ang compiled entry: $main. Tingnan ang outDir sa tsconfig.json" }
           "main=$main" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Package to exe
         shell: pwsh
         run: |
-          npx --yes @yao-pkg/pkg "${{ steps.entry.outputs.main }}" --targets node20-win-x64 --output dist/yourlauncher.exe
-          if ($LASTEXITCODE -ne 0) { throw "pkg failed" }
+          New-Item -ItemType Directory -Force -Path exe | Out-Null
+          npx --yes @yao-pkg/pkg "${{ steps.entry.outputs.main }}" --targets node20-win-x64 --output exe/yourlauncher.exe
+          if ($LASTEXITCODE -ne 0) { throw "pkg failed, tingnan ang error sa log" }
+          if (-not (Test-Path exe/yourlauncher.exe)) { throw "Hindi nalikha ang exe" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: yourlauncher-exe
-          path: dist/yourlauncher.exe
+          path: exe/yourlauncher.exe
