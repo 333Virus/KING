@@ -28,9 +28,9 @@ jobs:
           Write-Host "ZIP: $($zipFile.Name)"
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
-          Get-ChildItem -Path "app_files" -Recurse -Depth 2 | Select-Object FullName
 
       - name: Build and Package EXE
+        id: build
         shell: pwsh
         run: |
           $pkgFile = Get-ChildItem -Path "app_files" -Filter "package.json" -Recurse -File |
@@ -46,38 +46,24 @@ jobs:
           Write-Host "Project folder: $appDir"
           Set-Location $appDir
 
-          # IMPORTANT: npm install (hindi npm ci)
           npm install
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          if (-not (Test-Path "node_modules\typescript")) {
-            Write-Error "typescript missing after npm install"
-            exit 1
-          }
-          if (-not (Test-Path "node_modules\electron-builder")) {
-            Write-Error "electron-builder missing after npm install"
-            exit 1
-          }
-
-          # build = tsc + copy-ui (WALANG vite)
           npm run make
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          Write-Host "=== FILES SA release/ ==="
-          Get-ChildItem -Path "release" -Recurse -ErrorAction SilentlyContinue
-
           $exe = Get-ChildItem -Path "release" -Filter "*.exe" -Recurse -File | Select-Object -First 1
           if ($null -eq $exe) {
-            Write-Error "NABIGO ANG COMPILATION! Walang EXE na nagenerate."
+            Write-Error "Walang EXE sa release/"
             exit 1
           }
 
-          Write-Host "OK: $($exe.FullName)"
-          Add-Content -Path \( env:GITHUB_ENV -Value "COMPILED_EXE_PATH= \)($exe.FullName)"
+          Write-Host "EXE OK: $($exe.FullName)"
+          echo "exe_path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
 
       - name: Upload Final EXE
         uses: actions/upload-artifact@v4
         with:
           name: RYZN-Launcher-Windows-EXE
-          path: ${{ env.COMPILED_EXE_PATH }}
+          path: ${{ steps.build.outputs.exe_path }}
           if-no-files-found: error
