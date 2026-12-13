@@ -1,63 +1,64 @@
-name: Build EXE
+name: Build Electron App and Installer
 
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - "v*"
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
 
-      - name: Install dependencies
+      - name: Install dependencies (incl. devDependencies)
         shell: pwsh
         run: |
-          if (Test-Path package-lock.json) { npm ci } else { npm install }
-          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
+          npm ci --include=dev
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
 
-      - name: Ensure TypeScript is available
+      - name: Verify TypeScript is installed
         shell: pwsh
         run: |
-          if (-not (Test-Path node_modules/typescript)) {
-            npm install --no-save typescript
+          if (-not (Test-Path node_modules/typescript/bin/tsc)) {
+            Write-Host "typescript missing after npm ci, nag-install nang manu-mano..."
+            npm install --no-save --include=dev typescript@5.9.3
             if ($LASTEXITCODE -ne 0) { throw "typescript install failed" }
           }
+          if (-not (Test-Path node_modules/typescript/bin/tsc)) { throw "typescript STILL missing" }
+          npx --no-install tsc -v
 
-      - name: Compile TypeScript
+      - name: Typecheck and build Electron + UI
         shell: pwsh
         run: |
-          if (-not (Test-Path tsconfig.json)) { throw "Walang tsconfig.json sa root ng repo" }
-          npx tsc -p tsconfig.json
-          if ($LASTEXITCODE -ne 0) { throw "tsc failed, tingnan ang errors sa log" }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          if (-not (Test-Path dist-electron/main.js)) { throw "Missing dist-electron/main.js" }
+          if (-not (Test-Path dist/index.html)) { throw "Missing dist/index.html" }
 
-      - name: Detect entry point
-        id: entry
+      - name: Package NSIS installer
+        id: build
         shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          if (-not (Test-Path package.json)) { throw "Walang package.json sa root ng repo" }
-          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-          $main = $pkg.main
-          if (-not $main) { throw 'package.json walang "main" field. Idagdag, halimbawa: "main": "dist/index.js"' }
-          if (-not (Test-Path $main)) { throw "Wala ang compiled entry: $main. Tingnan ang outDir sa tsconfig.json" }
-          "main=$main" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          npx --no-install electron-builder --win nsis --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { throw "electron-builder failed" }
+          $exe = Get-ChildItem -Path "release" -Filter "*.exe" -Recurse -File | Select-Object -First 1
+          if ($null -eq $exe) { throw "No .exe found in release/" }
+          Write-Host "EXE: $($exe.FullName)"
+          "exe_path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Package to exe
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path exe | Out-Null
-          npx --yes @yao-pkg/pkg "${{ steps.entry.outputs.main }}" --targets node20-win-x64 --output exe/yourlauncher.exe
-          if ($LASTEXITCODE -ne 0) { throw "pkg failed, tingnan ang error sa log" }
-          if (-not (Test-Path exe/yourlauncher.exe)) { throw "Hindi nalikha ang exe" }
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
         with:
-          name: yourlauncher-exe
-          path: exe/yourlauncher.exe
+          name: RYZN-Launcher-Windows-EXE
+          path: ${{ steps.build.outputs.exe_path }}
+          if-no-files-found: error
