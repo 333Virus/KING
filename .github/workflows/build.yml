@@ -1,57 +1,31 @@
-name: Build Electron App and Installer
+name: Build EXE
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
 
 jobs:
   build:
     runs-on: windows-latest
-    env:
-      NODE_ENV: development
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - uses: actions/setup-python@v5
         with:
-          node-version: "20"
+          python-version: "3.12"
 
-      - name: Extract ZIP
-        shell: pwsh
+      - name: Install dependencies
         run: |
-          $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-          if ($null -eq $zipFile) { Write-Error "WALANG ZIP"; exit 1 }
-          New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
-          Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+          if (Test-Path requirements.txt) { pip install -r requirements.txt }
 
-      - name: Build and Package EXE
-        id: build
-        shell: pwsh
-        run: |
-          $pkgFile = Get-ChildItem -Path "app_files" -Filter "package.json" -Recurse -File |
-            Where-Object { $_.DirectoryName -notlike "*node_modules*" } |
-            Select-Object -First 1
-          if ($null -eq $pkgFile) { Write-Error "NO package.json"; exit 1 }
-          Set-Location $pkgFile.DirectoryName
-
-          $env:NODE_ENV = "development"
-          npm install --include=dev
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          if (-not (Test-Path "node_modules\typescript\bin\tsc")) {
-            Write-Error "typescript missing"
-            exit 1
-          }
-
-          npm run make
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          $exe = Get-ChildItem release -Filter "*.exe" -Recurse -File | Select-Object -First 1
-          if ($null -eq $exe) { Write-Error "NO EXE"; exit 1 }
-          "exe_path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Build exe
+        run: pyinstaller --onefile --windowed --name yourlauncher yourlauncher.py
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RYZN-Launcher-Windows-EXE
-          path: ${{ steps.build.outputs.exe_path }}
-          if-no-files-found: error
+          name: yourlauncher-exe
+          path: dist/yourlauncher.exe
