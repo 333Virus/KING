@@ -15,56 +15,65 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
 
       - name: Extract ZIP
         shell: pwsh
         run: |
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-          if ($null -eq $zipFile) { Write-Error "WALANG ZIP FILE NA NAHANAP!"; exit 1 }
-
+          if ($null -eq $zipFile) {
+            Write-Error "WALANG ZIP FILE NA NAHANAP sa root ng repo!"
+            exit 1
+          }
+          Write-Host "ZIP: $($zipFile.Name)"
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
-
-          Write-Host "=== NAKUHA ANG MGA FILES ==="
-          Get-ChildItem -Path "app_files" | Select-Object Name
+          Get-ChildItem -Path "app_files" -Recurse -Depth 2 | Select-Object FullName
 
       - name: Build and Package EXE
         shell: pwsh
         run: |
-          Write-Host "Hinahanap ang package.json..."
-          $pkgFile = Get-ChildItem -Path "app_files" -Filter "package.json" -Recurse -File | Where-Object { $_.DirectoryName -notlike "*node_modules*" } | Select-Object -First 1
+          $pkgFile = Get-ChildItem -Path "app_files" -Filter "package.json" -Recurse -File |
+            Where-Object { $_.DirectoryName -notlike "*node_modules*" } |
+            Select-Object -First 1
 
           if ($null -eq $pkgFile) {
-              Write-Error "HINDI MAKITA ANG package.json SA LOOB NG ZIP!"
-              exit 1
+            Write-Error "HINDI MAKITA ANG package.json SA LOOB NG ZIP!"
+            exit 1
           }
 
           $appDir = $pkgFile.DirectoryName
-          Write-Host "Nahanap ang package.json sa: $appDir"
-
+          Write-Host "Project folder: $appDir"
           Set-Location $appDir
 
-          # Install deps
-          npm ci
+          # IMPORTANT: npm install (hindi npm ci)
+          npm install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          # Run the project's OWN build pipeline:
-          # tsc (node config) -> vite build -> tsc (electron config) -> electron-builder --win nsis
-          npm run make
-
-          Write-Host "=== MGA NAGENERATE NA FILES SA release/ ==="
-          Get-ChildItem -Path "release" -Recurse -ErrorAction SilentlyContinue
-
-          # electron-builder (nsis target) outputs into "release/", not "dist/"
-          $exe = Get-ChildItem -Path "release" -Filter "*.exe" -Recurse -File | Select-Object -First 1
-          if ($null -eq $exe) {
-              Write-Error "NABIGO ANG COMPILATION! Walang EXE na nagenerate."
-              exit 1
+          if (-not (Test-Path "node_modules\typescript")) {
+            Write-Error "typescript missing after npm install"
+            exit 1
+          }
+          if (-not (Test-Path "node_modules\electron-builder")) {
+            Write-Error "electron-builder missing after npm install"
+            exit 1
           }
 
-          $exePath = $exe.FullName
-          Write-Host "Matagumpay na na-compile: $exePath"
-          Add-Content -Path $env:GITHUB_ENV -Value "COMPILED_EXE_PATH=$exePath"
+          # build = tsc + copy-ui (WALANG vite)
+          npm run make
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Write-Host "=== FILES SA release/ ==="
+          Get-ChildItem -Path "release" -Recurse -ErrorAction SilentlyContinue
+
+          $exe = Get-ChildItem -Path "release" -Filter "*.exe" -Recurse -File | Select-Object -First 1
+          if ($null -eq $exe) {
+            Write-Error "NABIGO ANG COMPILATION! Walang EXE na nagenerate."
+            exit 1
+          }
+
+          Write-Host "OK: $($exe.FullName)"
+          Add-Content -Path \( env:GITHUB_ENV -Value "COMPILED_EXE_PATH= \)($exe.FullName)"
 
       - name: Upload Final EXE
         uses: actions/upload-artifact@v4
