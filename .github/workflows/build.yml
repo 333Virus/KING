@@ -17,12 +17,22 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Extract project zip
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "*.zip" -File | Select-Object -First 1
+          if ($null -eq $zip) { throw "Walang .zip sa root ng repo. I-upload ang RYZN-Launcher-fixed.zip." }
+          Write-Host "ZIP: $($zip.Name)"
+          $dest = Join-Path $env:GITHUB_WORKSPACE "app_files"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Expand-Archive -Path $zip.FullName -DestinationPath $dest -Force
+
       - name: Locate RYZN project
         id: locate
         shell: pwsh
         run: |
-          $candidates = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter package.json -Recurse -File |
-            Where-Object { $_.FullName -notlike "*node_modules*" -and $_.FullName -notlike "*\.git\*" }
+          $candidates = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE "app_files") -Filter package.json -Recurse -File |
+            Where-Object { $_.FullName -notlike "*node_modules*" }
           $match = $null
           foreach ($c in $candidates) {
             $pkg = Get-Content $c.FullName -Raw | ConvertFrom-Json
@@ -31,11 +41,10 @@ jobs:
           if ($null -eq $match) {
             Write-Host "Mga package.json na nakita:"
             $candidates | ForEach-Object { Write-Host $_.FullName }
-            throw 'Walang package.json na may "name": "ryzn-launcher" sa repo'
+            throw 'Walang package.json na may "name": "ryzn-launcher" sa zip'
           }
-          $dir = $match.DirectoryName
-          Write-Host "Project folder: $dir"
-          "dir=$dir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Project folder: $($match.DirectoryName)"
+          "dir=$($match.DirectoryName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Install dependencies (incl. devDependencies)
         shell: pwsh
