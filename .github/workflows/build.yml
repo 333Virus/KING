@@ -18,14 +18,33 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
+        shell: pwsh
         run: |
           if (Test-Path package-lock.json) { npm ci } else { npm install }
+          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 
       - name: Compile TypeScript
-        run: npm run build
+        shell: pwsh
+        run: |
+          npx tsc
+          if ($LASTEXITCODE -ne 0) { throw "tsc failed" }
+
+      - name: Detect entry point
+        id: entry
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $main = $pkg.main
+          if (-not $main) { throw "package.json walang 'main' field" }
+          if ($main -notlike "*.js") { throw "'main' ay dapat compiled .js, hindi: $main" }
+          if (-not (Test-Path $main)) { throw "Wala ang compiled entry: $main" }
+          "main=$main" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Package to exe
-        run: npx --yes @yao-pkg/pkg dist/index.js --targets node20-win-x64 --output dist/yourlauncher.exe
+        shell: pwsh
+        run: |
+          npx --yes @yao-pkg/pkg "${{ steps.entry.outputs.main }}" --targets node20-win-x64 --output dist/yourlauncher.exe
+          if ($LASTEXITCODE -ne 0) { throw "pkg failed" }
 
       - uses: actions/upload-artifact@v4
         with:
