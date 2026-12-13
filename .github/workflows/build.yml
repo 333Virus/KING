@@ -8,12 +8,11 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      NODE_ENV: development
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "20"
 
@@ -21,11 +20,7 @@ jobs:
         shell: pwsh
         run: |
           $zipFile = Get-ChildItem -Filter "*.zip" | Select-Object -First 1
-          if ($null -eq $zipFile) {
-            Write-Error "WALANG ZIP FILE NA NAHANAP sa root ng repo!"
-            exit 1
-          }
-          Write-Host "ZIP: $($zipFile.Name)"
+          if ($null -eq $zipFile) { Write-Error "WALANG ZIP"; exit 1 }
           New-Item -ItemType Directory -Path "app_files" -Force | Out-Null
           Expand-Archive -Path $zipFile.FullName -DestinationPath "app_files" -Force
 
@@ -36,33 +31,26 @@ jobs:
           $pkgFile = Get-ChildItem -Path "app_files" -Filter "package.json" -Recurse -File |
             Where-Object { $_.DirectoryName -notlike "*node_modules*" } |
             Select-Object -First 1
+          if ($null -eq $pkgFile) { Write-Error "NO package.json"; exit 1 }
+          Set-Location $pkgFile.DirectoryName
 
-          if ($null -eq $pkgFile) {
-            Write-Error "HINDI MAKITA ANG package.json SA LOOB NG ZIP!"
+          $env:NODE_ENV = "development"
+          npm install --include=dev
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (-not (Test-Path "node_modules\typescript\bin\tsc")) {
+            Write-Error "typescript missing"
             exit 1
           }
-
-          $appDir = $pkgFile.DirectoryName
-          Write-Host "Project folder: $appDir"
-          Set-Location $appDir
-
-          npm install
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           npm run make
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $exe = Get-ChildItem -Path "release" -Filter "*.exe" -Recurse -File | Select-Object -First 1
-          if ($null -eq $exe) {
-            Write-Error "Walang EXE sa release/"
-            exit 1
-          }
+          $exe = Get-ChildItem release -Filter "*.exe" -Recurse -File | Select-Object -First 1
+          if ($null -eq $exe) { Write-Error "NO EXE"; exit 1 }
+          "exe_path=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-          Write-Host "EXE OK: $($exe.FullName)"
-          echo "exe_path=$($exe.FullName)" >> $env:GITHUB_OUTPUT
-
-      - name: Upload Final EXE
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: RYZN-Launcher-Windows-EXE
           path: ${{ steps.build.outputs.exe_path }}
